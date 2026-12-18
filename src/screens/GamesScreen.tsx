@@ -1,0 +1,233 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { AnimatedScreen, BouncyButton, GameCard, BlinzoHeader, UniverseBackground } from '@/components';
+import { useBlinzo } from '@/context/BlinzoContext';
+import { GAMES_BY_ID, GAMES_REGISTRY } from '@/games/registry';
+import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
+import { AudioService } from '@/services/audio/audioService';
+import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { GameCategory, GameId } from '@/types';
+
+type FilterOption = 'All' | '2-Player' | 'Kids & Brain' | GameCategory;
+
+const CATEGORIES: FilterOption[] = [
+  'All',
+  '2-Player',
+  'Kids & Brain',
+  'Puzzle',
+  'Arcade',
+  'Reflex',
+  '3D Action',
+];
+
+export const GamesScreen: React.FC = () => {
+  const router = useRouter();
+  const scrollRef = useSmoothScrollToTop();
+  const { highScores, requestLaunchGame, markGameOpened } = useBlinzo();
+  const [selectedCategory, setSelectedCategory] = useState<FilterOption>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredGames = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return GAMES_REGISTRY.filter((g) => {
+      const matchesCat =
+        selectedCategory === 'All' ||
+        (selectedCategory === '2-Player'
+          ? !!g.isTwoPlayer
+          : selectedCategory === 'Kids & Brain'
+            ? !!g.isKids
+            : g.category === selectedCategory);
+      const matchesSearch = q.length === 0 || g.title.toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [searchQuery, selectedCategory]);
+
+  const handleSelectCategory = (cat: FilterOption) => {
+    AudioService.playEffect('tap');
+    setSelectedCategory(cat);
+  };
+
+  const openGame = (gameId: GameId) => {
+    if (GAMES_BY_ID[gameId]?.isTwoPlayer) {
+      requestLaunchGame(gameId);
+    } else {
+      markGameOpened(gameId);
+      router.push(`/game/${gameId}`);
+    }
+  };
+
+  return (
+    <UniverseBackground>
+      <AnimatedScreen>
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <BlinzoHeader title="All Games" subtitle="36 Handcrafted Mini-Games" />
+
+        {/* Search Input Bar */}
+        <View style={styles.searchOuter}>
+          <View style={[styles.searchBox, Shadows.button]}>
+            <Ionicons name="search" size={18} color={Colors.textMuted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search games by name (e.g. Chess, Math)..."
+              placeholderTextColor={Colors.textMuted}
+              style={styles.searchInput}
+              returnKeyType="search"
+              autoCorrect={false}
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  AudioService.playEffect('tap');
+                  setSearchQuery('');
+                }}
+                hitSlop={8}
+              >
+                <Ionicons name="close-circle" size={19} color={Colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Category Filter Pills */}
+        <View style={styles.filterWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterScroll}
+          >
+            {CATEGORIES.map((category) => {
+              const active = category === selectedCategory;
+              return (
+                <Pressable
+                  key={category}
+                  onPress={() => handleSelectCategory(category)}
+                  style={[styles.filterPill, active ? styles.filterPillActive : null]}
+                >
+                  <Text style={[styles.filterText, active ? styles.filterTextActive : null]}>
+                    {category}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        <ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {filteredGames.length === 0 ? (
+            <View style={[styles.emptyCard, Shadows.card]}>
+              <Ionicons name="search-outline" size={34} color={Colors.electricBlue} />
+              <Text style={[Typography.cardTitle, styles.emptyTitle]}>No Games Found</Text>
+              <Text style={styles.emptyDesc}>
+                No games matched “{searchQuery}”. Try another word or reset filters.
+              </Text>
+              <BouncyButton
+                label="Show All Games"
+                size="sm"
+                onPress={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('All');
+                }}
+              />
+            </View>
+          ) : (
+            filteredGames.map((game) => (
+              <GameCard
+                key={game.id}
+                game={game}
+                highScore={highScores[game.id]}
+                onPress={() => openGame(game.id)}
+              />
+            ))
+          )}
+        </ScrollView>
+        </SafeAreaView>
+      </AnimatedScreen>
+    </UniverseBackground>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  searchOuter: {
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    ...Typography.body,
+    color: Colors.textPrimary,
+    paddingVertical: 0,
+  },
+  filterWrap: {
+    marginBottom: Spacing.md,
+  },
+  filterScroll: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  filterPill: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
+  },
+  filterPillActive: {
+    backgroundColor: Colors.electricBlue,
+    borderColor: Colors.electricBlue,
+  },
+  filterText: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+    fontSize: 13,
+  },
+  filterTextActive: {
+    color: Colors.cardLight,
+  },
+  listContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: 110,
+  },
+  emptyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    padding: Spacing.xxl,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
+    marginTop: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  emptyTitle: {
+    color: Colors.textPrimary,
+  },
+  emptyDesc: {
+    ...Typography.body,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: Spacing.xs,
+  },
+});
