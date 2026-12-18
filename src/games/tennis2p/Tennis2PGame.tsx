@@ -47,8 +47,9 @@ export const Tennis2PGame: React.FC = () => {
   const [showConfetti, setShowConfetti] = useState(false);
 
   const p1XVal = useSharedValue(180 - PADDLE_W / 2);
-  const p1YVal = useSharedValue(482);
+  const p1YVal = useSharedValue(480 - PADDLE_H / 2);
   const p2XVal = useSharedValue(180 - PADDLE_W / 2);
+  const p2YVal = useSharedValue(40 - PADDLE_H / 2);
   const bxVal = useSharedValue(180 - BALL_R);
   const byVal = useSharedValue(260 - BALL_R);
   const bScaleVal = useSharedValue(1);
@@ -61,7 +62,7 @@ export const Tennis2PGame: React.FC = () => {
     transform: [{ translateX: p1XVal.value }, { translateY: p1YVal.value }],
   }));
   const p2Style = useAnimatedStyle(() => ({
-    transform: [{ translateX: p2XVal.value }, { translateY: 22 }],
+    transform: [{ translateX: p2XVal.value }, { translateY: p2YVal.value }],
   }));
   const ballStyle = useAnimatedStyle(() => ({
     transform: [
@@ -90,7 +91,17 @@ export const Tennis2PGame: React.FC = () => {
   const simRef = useRef({
     playing: false,
     p1X: 180,
+    p1Y: 472,
     p2X: 180,
+    p2Y: 48,
+    prevP1X: 180,
+    prevP1Y: 472,
+    prevP2X: 180,
+    prevP2Y: 48,
+    p1Vx: 0,
+    p1Vy: 0,
+    p2Vx: 0,
+    p2Vy: 0,
     bx: 180,
     by: 260,
     bz: 28,
@@ -163,10 +174,10 @@ export const Tennis2PGame: React.FC = () => {
 
   const syncNodes = useCallback(() => {
     const s = simRef.current;
-    const { h } = sizeRef.current;
     p1XVal.value = s.p1X - PADDLE_W / 2;
-    p1YVal.value = h - 54;
+    p1YVal.value = s.p1Y - PADDLE_H / 2 - 4;
     p2XVal.value = s.p2X - PADDLE_W / 2;
+    p2YVal.value = s.p2Y - PADDLE_H / 2 - 14;
 
     const visualY = s.by - s.bz * 0.68;
     bxVal.value = s.bx - BALL_R;
@@ -177,15 +188,27 @@ export const Tennis2PGame: React.FC = () => {
     syVal.value = s.by - BALL_R * 0.4;
     sScaleVal.value = Math.max(0.48, 1 - s.bz * 0.007);
     sOpacityVal.value = Math.max(0.14, 0.38 - s.bz * 0.003);
-  }, [bScaleVal, bxVal, byVal, p1XVal, p1YVal, p2XVal, sOpacityVal, sScaleVal, sxVal, syVal]);
+  }, [bScaleVal, bxVal, byVal, p1XVal, p1YVal, p2XVal, p2YVal, sOpacityVal, sScaleVal, sxVal, syVal]);
 
   const resetMatch = useCallback(
     (showIntro = false) => {
       const { w, h } = sizeRef.current;
+      const p1StartY = h - 48;
+      const p2StartY = 48;
       simRef.current = {
         playing: !showIntro,
         p1X: w / 2,
+        p1Y: p1StartY,
         p2X: w / 2,
+        p2Y: p2StartY,
+        prevP1X: w / 2,
+        prevP1Y: p1StartY,
+        prevP2X: w / 2,
+        prevP2Y: p2StartY,
+        p1Vx: 0,
+        p1Vy: 0,
+        p2Vx: 0,
+        p2Vy: 0,
         bx: w / 2,
         by: h / 2,
         bz: 36,
@@ -278,9 +301,13 @@ export const Tennis2PGame: React.FC = () => {
     const tick = (now: number) => {
       const s = simRef.current;
       const { w, h } = sizeRef.current;
-      const p1Y = h - 40;
-      const p2Y = 40;
       const netY = h / 2;
+      const minX = PADDLE_W / 2 + 12;
+      const maxX = w - PADDLE_W / 2 - 12;
+      const p1MinY = netY + PADDLE_H / 2 + 22;
+      const p1MaxY = h - PADDLE_H / 2 - 16;
+      const p2MinY = PADDLE_H / 2 + 16;
+      const p2MaxY = netY - PADDLE_H / 2 - 22;
 
       if (s.playing) {
         if (s.lastTime === 0) s.lastTime = now;
@@ -288,20 +315,44 @@ export const Tennis2PGame: React.FC = () => {
         s.lastTime = now;
         const step = dt * 60;
 
+        // Player 1 keyboard (W/A/S/D)
         if (keysRef.current['a']) s.p1X -= 7.2 * step;
         if (keysRef.current['d']) s.p1X += 7.2 * step;
+        if (keysRef.current['w']) s.p1Y -= 6.4 * step;
+        if (keysRef.current['s']) s.p1Y += 6.4 * step;
+
         if (isBotMode) {
           const botMax =
-            (selectedDifficulty === 'easy' ? 3.4 : selectedDifficulty === 'hard' ? 7.8 : 5.4) * step;
-          const diff = s.bx - s.p2X;
-          s.p2X += Math.max(-botMax, Math.min(botMax, diff * 0.15 * step));
+            (selectedDifficulty === 'easy' ? 3.8 : selectedDifficulty === 'hard' ? 8.2 : 5.8) * step;
+          const diffX = s.bx - s.p2X;
+          s.p2X += Math.max(-botMax, Math.min(botMax, diffX * 0.16 * step));
+          // Bot moves forward to meet short balls, retreats to baseline when ball is on P1 side
+          const targetY =
+            s.by < netY && s.vy < 0 ? Math.min(p2MaxY - 12, Math.max(p2MinY + 12, s.by - 18)) : 52;
+          const diffY = targetY - s.p2Y;
+          s.p2Y += Math.max(-botMax * 0.7, Math.min(botMax * 0.7, diffY * 0.1 * step));
         } else {
           if (keysRef.current['arrowleft']) s.p2X -= 7.2 * step;
           if (keysRef.current['arrowright']) s.p2X += 7.2 * step;
+          if (keysRef.current['arrowup']) s.p2Y -= 6.4 * step;
+          if (keysRef.current['arrowdown']) s.p2Y += 6.4 * step;
         }
 
-        s.p1X = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, s.p1X));
-        s.p2X = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, s.p2X));
+        s.p1X = Math.max(minX, Math.min(maxX, s.p1X));
+        s.p1Y = Math.max(p1MinY, Math.min(p1MaxY, s.p1Y));
+        s.p2X = Math.max(minX, Math.min(maxX, s.p2X));
+        s.p2Y = Math.max(p2MinY, Math.min(p2MaxY, s.p2Y));
+
+        // Track smoothed bat swing velocities for force transfer
+        const safeStep = Math.max(0.4, step);
+        s.p1Vx = s.p1Vx * 0.4 + ((s.p1X - s.prevP1X) / safeStep) * 0.6;
+        s.p1Vy = s.p1Vy * 0.4 + ((s.p1Y - s.prevP1Y) / safeStep) * 0.6;
+        s.p2Vx = s.p2Vx * 0.4 + ((s.p2X - s.prevP2X) / safeStep) * 0.6;
+        s.p2Vy = s.p2Vy * 0.4 + ((s.p2Y - s.prevP2Y) / safeStep) * 0.6;
+        s.prevP1X = s.p1X;
+        s.prevP1Y = s.p1Y;
+        s.prevP2X = s.p2X;
+        s.prevP2Y = s.p2Y;
 
         if (Date.now() >= s.servePauseUntil) {
           s.bx += s.vx * step;
@@ -323,7 +374,6 @@ export const Tennis2PGame: React.FC = () => {
             addBounceMark(s.bx, s.by);
 
             if (s.bouncesOnSide >= 2) {
-              // Double-bounce foul!
               AudioService.playEffect('gameover');
               const pointWinner: 1 | 2 = currentSide === 'bottom' ? 2 : 1;
               awardPoint(pointWinner, 'DOUBLE BOUNCE! FOUL!');
@@ -347,41 +397,47 @@ export const Tennis2PGame: React.FC = () => {
             AudioService.playEffect('tap');
           }
 
-          // Bottom Racket (Player 1)
+          // Bottom Bat (Player 1) — Force-based hit!
           if (
-            s.vy > 0 &&
-            s.by + BALL_R >= p1Y - PADDLE_H / 2 &&
-            s.by - BALL_R <= p1Y + PADDLE_H / 2 &&
+            (s.vy > 0 || s.p1Vy < -1.5) &&
+            s.by + BALL_R >= s.p1Y - PADDLE_H / 2 - 4 &&
+            s.by - BALL_R <= s.p1Y + PADDLE_H / 2 + 4 &&
             Math.abs(s.bx - s.p1X) <= PADDLE_W / 2 + BALL_R * 0.65
           ) {
             const hitOffset = (s.bx - s.p1X) / (PADDLE_W / 2);
-            const speed = Math.min(9.6, Math.max(5.8, Math.hypot(s.vx, s.vy) * 1.03));
-            const angle = hitOffset * 0.95;
+            const forwardSwing = Math.max(0, -s.p1Vy);
+            const incomingSpd = Math.hypot(s.vx, s.vy);
+            const speed = Math.min(13.2, Math.max(4.8, incomingSpd * 0.72 + forwardSwing * 0.85 + 1.8));
+            const angle = Math.max(-1.05, Math.min(1.05, hitOffset * 0.85 + s.p1Vx * 0.045));
             s.vx = Math.sin(angle) * speed;
             s.vy = -Math.cos(angle) * speed;
-            s.vz = 5.4;
+            s.vz = Math.min(7.2, 4.6 + forwardSwing * 0.16);
             s.bz = Math.max(s.bz, 6);
             s.bouncesOnSide = 0;
-            s.by = p1Y - PADDLE_H / 2 - BALL_R - 1;
+            s.by = s.p1Y - PADDLE_H / 2 - BALL_R - 2;
+            if (forwardSwing >= 5.5) showCallout('POWER SMASH!');
             AudioService.playEffect('pop');
           }
 
-          // Top Racket (Player 2)
+          // Top Bat (Player 2) — Force-based hit!
           if (
-            s.vy < 0 &&
-            s.by - BALL_R <= p2Y + PADDLE_H / 2 &&
-            s.by + BALL_R >= p2Y - PADDLE_H / 2 &&
+            (s.vy < 0 || s.p2Vy > 1.5) &&
+            s.by - BALL_R <= s.p2Y + PADDLE_H / 2 + 4 &&
+            s.by + BALL_R >= s.p2Y - PADDLE_H / 2 - 4 &&
             Math.abs(s.bx - s.p2X) <= PADDLE_W / 2 + BALL_R * 0.65
           ) {
             const hitOffset = (s.bx - s.p2X) / (PADDLE_W / 2);
-            const speed = Math.min(9.6, Math.max(5.8, Math.hypot(s.vx, s.vy) * 1.03));
-            const angle = hitOffset * 0.95;
+            const forwardSwing = Math.max(0, s.p2Vy);
+            const incomingSpd = Math.hypot(s.vx, s.vy);
+            const speed = Math.min(13.2, Math.max(4.8, incomingSpd * 0.72 + forwardSwing * 0.85 + 1.8));
+            const angle = Math.max(-1.05, Math.min(1.05, hitOffset * 0.85 + s.p2Vx * 0.045));
             s.vx = Math.sin(angle) * speed;
             s.vy = Math.cos(angle) * speed;
-            s.vz = 5.4;
+            s.vz = Math.min(7.2, 4.6 + forwardSwing * 0.16);
             s.bz = Math.max(s.bz, 6);
             s.bouncesOnSide = 0;
-            s.by = p2Y + PADDLE_H / 2 + BALL_R + 1;
+            s.by = s.p2Y + PADDLE_H / 2 + BALL_R + 2;
+            if (forwardSwing >= 5.5) showCallout('POWER SMASH!');
             AudioService.playEffect('pop');
           }
 
@@ -403,21 +459,31 @@ export const Tennis2PGame: React.FC = () => {
 
     rafRef.current = requestAnimationFrame(tick);
     return stopLoop;
-  }, [addBounceMark, awardPoint, isBotMode, selectedDifficulty, stopLoop, syncNodes]);
+  }, [addBounceMark, awardPoint, isBotMode, selectedDifficulty, showCallout, stopLoop, syncNodes]);
 
   const handleTouch = (e: GestureResponderEvent) => {
     if (!simRef.current.playing) return;
     const { w, h } = sizeRef.current;
+    const netY = h / 2;
+    const minX = PADDLE_W / 2 + 12;
+    const maxX = w - PADDLE_W / 2 - 12;
+    const p1MinY = netY + PADDLE_H / 2 + 22;
+    const p1MaxY = h - PADDLE_H / 2 - 16;
+    const p2MinY = PADDLE_H / 2 + 16;
+    const p2MaxY = netY - PADDLE_H / 2 - 22;
+
     const touches = e.nativeEvent.touches?.length
       ? e.nativeEvent.touches
       : [e.nativeEvent];
 
     for (const t of touches) {
-      const tx = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, t.locationX));
-      if (isBotMode || t.locationY >= h / 2) {
+      const tx = Math.max(minX, Math.min(maxX, t.locationX));
+      if (isBotMode || t.locationY >= netY) {
         simRef.current.p1X = tx;
+        simRef.current.p1Y = Math.max(p1MinY, Math.min(p1MaxY, t.locationY));
       } else {
         simRef.current.p2X = tx;
+        simRef.current.p2Y = Math.max(p2MinY, Math.min(p2MaxY, t.locationY));
       }
     }
   };
@@ -429,7 +495,13 @@ export const Tennis2PGame: React.FC = () => {
       setSize({ w: width, h: height });
       if (!simRef.current.playing && simRef.current.p1Score === 0 && simRef.current.p2Score === 0) {
         simRef.current.p1X = width / 2;
+        simRef.current.p1Y = height - 48;
+        simRef.current.prevP1X = width / 2;
+        simRef.current.prevP1Y = height - 48;
         simRef.current.p2X = width / 2;
+        simRef.current.p2Y = 48;
+        simRef.current.prevP2X = width / 2;
+        simRef.current.prevP2Y = 48;
         simRef.current.bx = width / 2;
         simRef.current.by = height / 2;
         requestAnimationFrame(syncNodes);
@@ -464,14 +536,23 @@ export const Tennis2PGame: React.FC = () => {
                 onPointerMove: (e: { nativeEvent: { offsetX: number; offsetY: number } }) => {
                   if (!simRef.current.playing) return;
                   const { w, h } = sizeRef.current;
+                  const netY = h / 2;
                   const tx = Math.max(
                     PADDLE_W / 2 + 12,
                     Math.min(w - PADDLE_W / 2 - 12, e.nativeEvent.offsetX)
                   );
-                  if (isBotMode || e.nativeEvent.offsetY >= h / 2) {
+                  if (isBotMode || e.nativeEvent.offsetY >= netY) {
                     simRef.current.p1X = tx;
+                    simRef.current.p1Y = Math.max(
+                      netY + PADDLE_H / 2 + 22,
+                      Math.min(h - PADDLE_H / 2 - 16, e.nativeEvent.offsetY)
+                    );
                   } else {
                     simRef.current.p2X = tx;
+                    simRef.current.p2Y = Math.max(
+                      PADDLE_H / 2 + 16,
+                      Math.min(netY - PADDLE_H / 2 - 22, e.nativeEvent.offsetY)
+                    );
                   }
                 },
               } as Record<string, unknown>)

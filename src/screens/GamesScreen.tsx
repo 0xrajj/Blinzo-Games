@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AnimatedScreen, BouncyButton, GameCard, BlinzoHeader, UniverseBackground } from '@/components';
@@ -25,10 +34,26 @@ const CATEGORIES: FilterOption[] = [
 
 export const GamesScreen: React.FC = () => {
   const router = useRouter();
-  const scrollRef = useSmoothScrollToTop();
+  const scrollRef = useSmoothScrollToTop({ scrollOnFocus: false });
+  const lastScrollYRef = useRef(0);
   const { highScores, requestLaunchGame, markGameOpened } = useBlinzo();
   const [selectedCategory, setSelectedCategory] = useState<FilterOption>('All');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      const y = lastScrollYRef.current;
+      if (y > 0) {
+        requestAnimationFrame(() => {
+          scrollRef.current?.scrollTo({ y, animated: false });
+        });
+      }
+    }, [scrollRef])
+  );
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastScrollYRef.current = e.nativeEvent.contentOffset.y;
+  }, []);
 
   const filteredGames = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -118,6 +143,8 @@ export const GamesScreen: React.FC = () => {
 
         <ScrollView
           ref={scrollRef}
+          onScroll={handleScroll}
+          scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"

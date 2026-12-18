@@ -246,11 +246,11 @@ export const TennisRacket: React.FC<{
   isTop?: boolean;
 }> = React.memo(({ width, height, color, accent, isTop }) => {
   const headW = width;
-  const headH = height + 8;
+  const headH = height + 10;
   return (
     <Svg width={headW} height={headH + 14} viewBox={`0 0 ${headW} ${headH + 14}`}>
       <Defs>
-        <SvgGrad id={`rack-${color}`} x1="0" y1="0" x2="1" y2="1">
+        <SvgGrad id={`batFace-${color}`} x1="0" y1="0" x2="0" y2="1">
           <Stop offset="0%" stopColor={accent} />
           <Stop offset="100%" stopColor={color} />
         </SvgGrad>
@@ -259,59 +259,48 @@ export const TennisRacket: React.FC<{
         {/* Drop Shadow */}
         <Ellipse
           cx={headW / 2}
-          cy={headH / 2 + 2}
+          cy={headH / 2 + 2.5}
           rx={headW / 2 - 2}
           ry={headH / 2 - 1}
-          fill="rgba(0,0,0,0.28)"
+          fill="rgba(0,0,0,0.32)"
         />
-        {/* String Bed */}
+        {/* Solid Full-Body Bat Blade */}
         <Ellipse
           cx={headW / 2}
           cy={headH / 2}
-          rx={headW / 2 - 4}
-          ry={headH / 2 - 3}
-          fill="rgba(255, 255, 255, 0.16)"
-        />
-        {/* Strings */}
-        {[-24, -12, 0, 12, 24].map((dx) => (
-          <Line
-            key={dx}
-            x1={headW / 2 + dx}
-            y1={4}
-            x2={headW / 2 + dx}
-            y2={headH - 4}
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth={1}
-          />
-        ))}
-        <Line
-          x1={6}
-          y1={headH / 2}
-          x2={headW - 6}
-          y2={headH / 2}
-          stroke="rgba(255,255,255,0.45)"
-          strokeWidth={1}
-        />
-        {/* Racket Frame */}
-        <Ellipse
-          cx={headW / 2}
-          cy={headH / 2}
-          rx={headW / 2 - 3}
+          rx={headW / 2 - 2.5}
           ry={headH / 2 - 2}
-          fill="none"
-          stroke={`url(#rack-${color})`}
-          strokeWidth={4.5}
+          fill={`url(#batFace-${color})`}
+          stroke="#FFFFFF"
+          strokeWidth={2.5}
         />
-        {/* Grip / Handle */}
+        {/* Specular Top Highlight */}
+        <Ellipse
+          cx={headW / 2}
+          cy={headH / 2 - 3.5}
+          rx={headW / 2 - 12}
+          ry={3.5}
+          fill="rgba(255, 255, 255, 0.35)"
+        />
+        {/* Center Stripe */}
         <Rect
-          x={headW / 2 - 4}
-          y={headH - 2}
-          width={8}
-          height={13}
-          rx={3}
+          x={headW / 2 - 14}
+          y={headH / 2 - 1.5}
+          width={28}
+          height={3}
+          rx={1.5}
+          fill="rgba(255, 255, 255, 0.45)"
+        />
+        {/* Solid Ergonomic Handle */}
+        <Rect
+          x={headW / 2 - 5}
+          y={headH - 3}
+          width={10}
+          height={14}
+          rx={4}
           fill="#1E293B"
           stroke="#FFFFFF"
-          strokeWidth={1}
+          strokeWidth={1.5}
         />
       </G>
     </Svg>

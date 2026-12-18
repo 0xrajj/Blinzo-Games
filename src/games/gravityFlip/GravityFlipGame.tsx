@@ -5,8 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, {
   Circle,
   Defs,
+  Ellipse,
+  G,
   Line,
   LinearGradient as SvgLinearGradient,
+  Path,
   RadialGradient,
   Rect,
   Stop,
@@ -53,6 +56,7 @@ export const GravityFlipGame: React.FC = () => {
   const [renderState, setRenderState] = useState<{
     playerY: number;
     gravDir: 1 | -1;
+    ballRot: number;
     trail: number[];
     obstacles: GateObstacle[];
     cores: EnergyCore[];
@@ -60,6 +64,7 @@ export const GravityFlipGame: React.FC = () => {
   }>({
     playerY: ARENA_H - RAIL_H - PLAYER_R,
     gravDir: 1,
+    ballRot: 0,
     trail: [],
     obstacles: [],
     cores: [],
@@ -77,6 +82,7 @@ export const GravityFlipGame: React.FC = () => {
     playerY: ARENA_H - RAIL_H - PLAYER_R,
     vy: 0,
     gravDir: 1 as 1 | -1,
+    ballRot: 0,
     trail: [] as number[],
     obstacles: [] as GateObstacle[],
     cores: [] as EnergyCore[],
@@ -87,6 +93,7 @@ export const GravityFlipGame: React.FC = () => {
     nextId: 1,
     spawnTimer: 0,
     gridOffset: 0,
+    lastFrame: 0,
   });
 
   const rafRef = useRef<number | null>(null);
@@ -115,6 +122,7 @@ export const GravityFlipGame: React.FC = () => {
       playerY: startY,
       vy: 0,
       gravDir: 1,
+      ballRot: 0,
       trail: [startY, startY, startY, startY, startY],
       obstacles: [],
       cores: [],
@@ -125,6 +133,7 @@ export const GravityFlipGame: React.FC = () => {
       nextId: 1,
       spawnTimer: 28,
       gridOffset: 0,
+      lastFrame: 0,
     };
     setScore(0);
     setCoresCount(0);
@@ -132,6 +141,7 @@ export const GravityFlipGame: React.FC = () => {
     setRenderState({
       playerY: startY,
       gravDir: 1,
+      ballRot: 0,
       trail: [startY, startY, startY, startY, startY],
       obstacles: [],
       cores: [],
@@ -162,17 +172,24 @@ export const GravityFlipGame: React.FC = () => {
   }, [flipGravity]);
 
   useEffect(() => {
-    const tick = () => {
+    const tick = (now: number) => {
       const s = simRef.current;
       if (s.playing) {
+        const dt =
+          s.lastFrame === 0
+            ? 1
+            : Math.min(2.0, Math.max(0.4, (now - s.lastFrame) / 16.667));
+        s.lastFrame = now;
+
         s.speed = Math.min(9.8, startRunSpeed + s.distance * 0.0014);
-        s.distance += s.speed * 0.16;
-        s.gridOffset = (s.gridOffset + s.speed) % 44;
+        s.distance += s.speed * 0.16 * dt;
+        s.gridOffset = (s.gridOffset + s.speed * dt) % 44;
+        s.ballRot = (s.ballRot + s.gravDir * s.speed * 3.8 * dt + 360) % 360;
 
         // Gravity physics
-        s.vy += s.gravDir * 1.15;
+        s.vy += s.gravDir * 1.15 * dt;
         s.vy = Math.max(-14, Math.min(14, s.vy));
-        s.playerY += s.vy;
+        s.playerY += s.vy * dt;
 
         const minY = RAIL_H + PLAYER_R;
         const maxY = ARENA_H - RAIL_H - PLAYER_R;
@@ -186,8 +203,8 @@ export const GravityFlipGame: React.FC = () => {
 
         s.trail = [s.playerY, ...s.trail.slice(0, 6)];
 
-        // Spawn obstacles & energy cores
-        s.spawnTimer -= 1;
+        // Spawn obstacles & coins
+        s.spawnTimer -= dt;
         if (s.spawnTimer <= 0) {
           const side: 'top' | 'bottom' = Math.random() < 0.5 ? 'top' : 'bottom';
           const h = 68 + Math.floor(Math.random() * 72);
@@ -200,7 +217,7 @@ export const GravityFlipGame: React.FC = () => {
             h,
           });
 
-          // Spawn an energy core on the opposite lane
+          // Spawn a real coin on the opposite lane
           if (Math.random() < 0.72) {
             const coreY =
               side === 'top'
@@ -220,11 +237,11 @@ export const GravityFlipGame: React.FC = () => {
 
         // Move & check collisions
         s.obstacles = s.obstacles
-          .map((o) => ({ ...o, x: o.x - s.speed }))
+          .map((o) => ({ ...o, x: o.x - s.speed * dt }))
           .filter((o) => o.x + o.w > -20);
 
         s.cores = s.cores
-          .map((c) => ({ ...c, x: c.x - s.speed }))
+          .map((c) => ({ ...c, x: c.x - s.speed * dt }))
           .filter((c) => !c.collected && c.x > -20);
 
         let crashed = false;
@@ -258,6 +275,7 @@ export const GravityFlipGame: React.FC = () => {
         setRenderState({
           playerY: s.playerY,
           gravDir: s.gravDir,
+          ballRot: s.ballRot,
           trail: [...s.trail],
           obstacles: [...s.obstacles],
           cores: [...s.cores],
@@ -266,6 +284,7 @@ export const GravityFlipGame: React.FC = () => {
 
         if (crashed) {
           s.playing = false;
+          s.lastFrame = 0;
           AudioService.playEffect('gameover');
           const earnedCoins = Math.max(2, Math.floor(totalScore / 45) + s.coresCollected * 2);
           recordGameResult({
@@ -304,10 +323,10 @@ export const GravityFlipGame: React.FC = () => {
           onRestart={() => resetRun(false)}
         />
 
-        <Pressable onPress={flipGravity} style={styles.fullPlayArea}>
+        <Pressable onPressIn={flipGravity} style={styles.fullPlayArea}>
           <View style={[styles.statsBar, { width: arenaW }, Shadows.card]}>
             <View style={styles.statChip}>
-              <Text style={styles.statLabel}>CORES</Text>
+              <Text style={styles.statLabel}>COINS</Text>
               <Text style={[styles.statVal, { color: Colors.orange }]}>{coresCount}</Text>
             </View>
             <View style={styles.statChip}>
@@ -326,14 +345,34 @@ export const GravityFlipGame: React.FC = () => {
               <Svg width={arenaW} height={ARENA_H}>
               <Defs>
                 <SvgLinearGradient id="cyberBg" x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0%" stopColor="#0F172A" />
-                  <Stop offset="50%" stopColor="#1E293B" />
+                  <Stop offset="0%" stopColor="#070B14" />
+                  <Stop offset="50%" stopColor="#162038" />
+                  <Stop offset="100%" stopColor="#070B14" />
+                </SvgLinearGradient>
+                <SvgLinearGradient id="railGrad" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0%" stopColor="#0369A1" />
                   <Stop offset="100%" stopColor="#0F172A" />
                 </SvgLinearGradient>
-                <RadialGradient id="orbGrad" cx="35%" cy="35%" r="65%">
+                <SvgLinearGradient id="laserBody" x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset="0%" stopColor="#991B1B" />
+                  <Stop offset="50%" stopColor="#EF4444" />
+                  <Stop offset="100%" stopColor="#991B1B" />
+                </SvgLinearGradient>
+                <RadialGradient id="realBallGrad" cx="32%" cy="28%" r="72%">
+                  <Stop offset="0%" stopColor="#FFFFFF" />
+                  <Stop offset="26%" stopColor="#7DD3FC" />
+                  <Stop offset="62%" stopColor="#0284C7" />
+                  <Stop offset="100%" stopColor="#0C4A6E" />
+                </RadialGradient>
+                <SvgLinearGradient id="realCoinRim" x1="0" y1="0" x2="1" y2="1">
+                  <Stop offset="0%" stopColor="#FFF7AE" />
+                  <Stop offset="45%" stopColor="#FBBF24" />
+                  <Stop offset="100%" stopColor="#92400E" />
+                </SvgLinearGradient>
+                <RadialGradient id="realCoinFace" cx="35%" cy="30%" r="70%">
                   <Stop offset="0%" stopColor="#FEF08A" />
-                  <Stop offset="55%" stopColor="#38BDF8" />
-                  <Stop offset="100%" stopColor="#0284C7" />
+                  <Stop offset="60%" stopColor="#F59E0B" />
+                  <Stop offset="100%" stopColor="#B45309" />
                 </RadialGradient>
               </Defs>
 
@@ -355,52 +394,86 @@ export const GravityFlipGame: React.FC = () => {
                 );
               })}
 
-              {/* Ceiling & Floor Rails */}
-              <Rect x={0} y={0} width={arenaW} height={RAIL_H} fill="#0284C7" />
-              <Rect x={0} y={RAIL_H - 3} width={arenaW} height={3} fill="#38BDF8" />
-              <Rect x={0} y={ARENA_H - RAIL_H} width={arenaW} height={RAIL_H} fill="#0284C7" />
-              <Rect x={0} y={ARENA_H - RAIL_H} width={arenaW} height={3} fill="#38BDF8" />
+              {/* Ceiling & Floor Metallic Rails */}
+              <Rect x={0} y={0} width={arenaW} height={RAIL_H} fill="url(#railGrad)" />
+              <Rect x={0} y={RAIL_H - 3.5} width={arenaW} height={3.5} fill="#38BDF8" />
+              <Rect x={0} y={ARENA_H - RAIL_H} width={arenaW} height={RAIL_H} fill="url(#railGrad)" />
+              <Rect x={0} y={ARENA_H - RAIL_H} width={arenaW} height={3.5} fill="#38BDF8" />
 
-              {/* Laser Gates */}
+              {/* 3D Laser Gates with Metallic Emitters */}
               {renderState.obstacles.map((o) => {
                 const oy = o.side === 'top' ? RAIL_H : ARENA_H - RAIL_H - o.h;
+                const emitterY = o.side === 'top' ? RAIL_H : ARENA_H - RAIL_H - 8;
                 return (
                   <React.Fragment key={o.id}>
+                    <Rect
+                      x={o.x - 3}
+                      y={oy}
+                      width={o.w + 6}
+                      height={o.h}
+                      rx={8}
+                      fill="rgba(239, 68, 68, 0.2)"
+                    />
                     <Rect
                       x={o.x}
                       y={oy}
                       width={o.w}
                       height={o.h}
                       rx={6}
-                      fill="#EF4444"
+                      fill="url(#laserBody)"
                       stroke="#FCA5A5"
-                      strokeWidth={2}
+                      strokeWidth={1.8}
                     />
                     <Rect
-                      x={o.x + o.w * 0.35}
+                      x={o.x + o.w * 0.36}
                       y={oy + 6}
-                      width={o.w * 0.3}
+                      width={o.w * 0.28}
                       height={Math.max(4, o.h - 12)}
                       rx={3}
                       fill="#FEF2F2"
+                    />
+                    <Rect
+                      x={o.x - 2}
+                      y={emitterY}
+                      width={o.w + 4}
+                      height={8}
+                      rx={2}
+                      fill="#334155"
+                      stroke="#94A3B8"
+                      strokeWidth={1}
                     />
                   </React.Fragment>
                 );
               })}
 
-              {/* Energy Cores */}
+              {/* Realistic 3D Gold Coins */}
               {renderState.cores.map((c) => (
-                <React.Fragment key={c.id}>
-                  <Circle cx={c.x} cy={c.y} r={11} fill="rgba(250, 204, 21, 0.28)" />
+                <G key={c.id} transform={`translate(${c.x}, ${c.y})`}>
+                  <Circle cx={0} cy={0} r={14} fill="rgba(250, 204, 21, 0.22)" />
+                  <Circle cx={0.8} cy={1.2} r={11} fill="rgba(0, 0, 0, 0.38)" />
+                  <Circle cx={0} cy={0} r={11} fill="url(#realCoinRim)" />
                   <Circle
-                    cx={c.x}
-                    cy={c.y}
-                    r={7.5}
-                    fill="#FACC15"
-                    stroke="#FFFBEB"
-                    strokeWidth={2}
+                    cx={0}
+                    cy={0}
+                    r={8.4}
+                    fill="url(#realCoinFace)"
+                    stroke="#B45309"
+                    strokeWidth={0.8}
                   />
-                </React.Fragment>
+                  <Path
+                    d="M 0 -5 L 1.4 -1.6 L 5 -1.1 L 2.4 1.4 L 3 5 L 0 3.2 L -3 5 L -2.4 1.4 L -5 -1.1 L -1.4 -1.6 Z"
+                    fill="#FFFBEB"
+                    stroke="#92400E"
+                    strokeWidth={0.5}
+                  />
+                  <Path
+                    d="M -6 -4.5 A 7.5 7.5 0 0 1 -1 -7.5"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.85)"
+                    strokeWidth={1.3}
+                    strokeLinecap="round"
+                  />
+                </G>
               ))}
 
               {/* Runner Trail */}
@@ -410,19 +483,48 @@ export const GravityFlipGame: React.FC = () => {
                   cx={PLAYER_X - (idx + 1) * 9}
                   cy={ty}
                   r={Math.max(3, PLAYER_R - idx * 2)}
-                  fill={`rgba(56, 189, 248, ${0.42 - idx * 0.06})`}
+                  fill={`rgba(56, 189, 248, ${0.36 - idx * 0.05})`}
                 />
               ))}
 
-              {/* Player Orb */}
-              <Circle
+              {/* Floor / Ceiling Contact Shadow */}
+              <Ellipse
                 cx={PLAYER_X}
-                cy={renderState.playerY}
-                r={PLAYER_R}
-                fill="url(#orbGrad)"
-                stroke="#FFFFFF"
-                strokeWidth={2.5}
+                cy={renderState.gravDir === 1 ? ARENA_H - RAIL_H + 1 : RAIL_H - 1}
+                rx={Math.max(5, PLAYER_R - Math.abs((renderState.gravDir === 1 ? ARENA_H - RAIL_H - PLAYER_R : RAIL_H + PLAYER_R) - renderState.playerY) * 0.04)}
+                ry={3}
+                fill="rgba(0, 0, 0, 0.45)"
               />
+
+              {/* Realistic 3D Rolling Ball */}
+              <G transform={`translate(${PLAYER_X}, ${renderState.playerY})`}>
+                <Circle
+                  cx={0}
+                  cy={0}
+                  r={PLAYER_R}
+                  fill="url(#realBallGrad)"
+                  stroke="#BAE6FD"
+                  strokeWidth={1.4}
+                />
+                <G transform={`rotate(${renderState.ballRot})`}>
+                  <Path
+                    d={`M ${-PLAYER_R + 2} 0 Q 0 -7 ${PLAYER_R - 2} 0`}
+                    fill="none"
+                    stroke="rgba(255, 255, 255, 0.58)"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  />
+                  <Path
+                    d={`M ${-PLAYER_R + 2} 0 Q 0 7 ${PLAYER_R - 2} 0`}
+                    fill="none"
+                    stroke="rgba(12, 74, 110, 0.55)"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  />
+                  <Circle cx={0} cy={0} r={4} fill="#FEF08A" stroke="#FFFFFF" strokeWidth={1} />
+                </G>
+                <Circle cx={-5} cy={-5.5} r={3.5} fill="rgba(255, 255, 255, 0.78)" />
+              </G>
             </Svg>
 
               <View pointerEvents="none" style={styles.hintPill}>
