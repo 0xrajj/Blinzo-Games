@@ -8,7 +8,7 @@ interface GameArtworkProps {
   size?: number;
 }
 
-export const GameArtwork: React.FC<GameArtworkProps> = ({ gameId, size = 76 }) => {
+export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, size = 76 }) => {
   switch (gameId) {
     case 'arrowEscape':
       return (
@@ -445,4 +445,4 @@ export const GameArtwork: React.FC<GameArtworkProps> = ({ gameId, size = 76 }) =
         </Svg>
       );
   }
-};
+});

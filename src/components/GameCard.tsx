@@ -15,7 +15,8 @@ import { GameArtwork } from './GameArtwork';
 interface GameCardProps {
   game: GameDefinition;
   highScore: number;
-  onPress: () => void;
+  onPress?: () => void;
+  onSelect?: (gameId: GameDefinition['id']) => void;
   compact?: boolean;
 }
 
@@ -25,6 +26,7 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
   game,
   highScore,
   onPress,
+  onSelect,
   compact = false,
 }) => {
   const scale = useSharedValue(1);
@@ -43,8 +45,12 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
 
   const handlePress = useCallback(() => {
     AudioService.playEffect('select');
-    onPress();
-  }, [onPress]);
+    if (onSelect) {
+      onSelect(game.id);
+    } else {
+      onPress?.();
+    }
+  }, [game.id, onPress, onSelect]);
 
   return (
     <AnimatedPressable

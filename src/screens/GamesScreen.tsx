@@ -75,14 +75,17 @@ export const GamesScreen: React.FC = () => {
     setSelectedCategory(cat);
   };
 
-  const openGame = (gameId: GameId) => {
-    if (GAMES_BY_ID[gameId]?.isTwoPlayer) {
-      requestLaunchGame(gameId);
-    } else {
-      markGameOpened(gameId);
-      router.push(`/game/${gameId}`);
-    }
-  };
+  const openGame = useCallback(
+    (gameId: GameId) => {
+      if (GAMES_BY_ID[gameId]?.isTwoPlayer) {
+        requestLaunchGame(gameId);
+      } else {
+        markGameOpened(gameId);
+        router.push(`/game/${gameId}`);
+      }
+    },
+    [markGameOpened, requestLaunchGame, router]
+  );
 
   return (
     <UniverseBackground>
@@ -171,7 +174,7 @@ export const GamesScreen: React.FC = () => {
                 key={game.id}
                 game={game}
                 highScore={highScores[game.id]}
-                onPress={() => openGame(game.id)}
+                onSelect={openGame}
               />
             ))
           )}

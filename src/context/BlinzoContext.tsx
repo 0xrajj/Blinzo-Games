@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   Achievement,
   AppSettings,
@@ -335,34 +335,59 @@ export const BlinzoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCosmetics(DEFAULT_COSMETICS);
   }, []);
 
+  const contextValue = useMemo<BlinzoContextValue>(
+    () => ({
+      isReady,
+      settings,
+      coins,
+      highScores,
+      gameProgress,
+      recentGames,
+      dailyChallenges,
+      achievements,
+      cosmetics,
+      selectedPlayMode,
+      selectedDifficulty,
+      pendingLaunchGameId,
+      setSelectedPlayMode,
+      setSelectedDifficulty,
+      requestLaunchGame,
+      cancelLaunchGame,
+      updateSettings,
+      addCoins,
+      markGameOpened,
+      recordGameResult,
+      claimDailyChallenge,
+      unlockOrEquipCosmetic,
+      resetAllData,
+    }),
+    [
+      isReady,
+      settings,
+      coins,
+      highScores,
+      gameProgress,
+      recentGames,
+      dailyChallenges,
+      achievements,
+      cosmetics,
+      selectedPlayMode,
+      selectedDifficulty,
+      pendingLaunchGameId,
+      requestLaunchGame,
+      cancelLaunchGame,
+      updateSettings,
+      addCoins,
+      markGameOpened,
+      recordGameResult,
+      claimDailyChallenge,
+      unlockOrEquipCosmetic,
+      resetAllData,
+    ]
+  );
+
   return (
-    <BlinzoContext.Provider
-      value={{
-        isReady,
-        settings,
-        coins,
-        highScores,
-        gameProgress,
-        recentGames,
-        dailyChallenges,
-        achievements,
-        cosmetics,
-        selectedPlayMode,
-        selectedDifficulty,
-        pendingLaunchGameId,
-        setSelectedPlayMode,
-        setSelectedDifficulty,
-        requestLaunchGame,
-        cancelLaunchGame,
-        updateSettings,
-        addCoins,
-        markGameOpened,
-        recordGameResult,
-        claimDailyChallenge,
-        unlockOrEquipCosmetic,
-        resetAllData,
-      }}
-    >
+    <BlinzoContext.Provider value={contextValue}>
       {children}
     </BlinzoContext.Provider>
   );
