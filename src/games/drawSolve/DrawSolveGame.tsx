@@ -12,10 +12,16 @@ import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { DRAW_SOLVE_LEVELS, Point2D } from './levels';
 
-const CANVAS_W = Math.min(Dimensions.get('window').width - 32, 340);
-const CANVAS_H = 400;
+const LOGICAL_W = 340;
+const LOGICAL_H = 400;
+const { width: WIN_W, height: WIN_H } = Dimensions.get('window');
+const DISPLAY_W = Math.min(WIN_W - 24, 390);
+const DISPLAY_H = Math.max(380, Math.min(500, WIN_H - 255));
 const BALL_R = 13;
 const GOAL_R = 22;
+
+const GRID_X = Array.from({ length: 16 }, (_, i) => (i + 1) * 20);
+const GRID_Y = Array.from({ length: 19 }, (_, i) => (i + 1) * 20);
 
 function pointsToSvgPath(pts: Point2D[]): string {
   if (pts.length === 0) return '';
@@ -45,6 +51,7 @@ export const DrawSolveGame: React.FC = () => {
   const [strokes, setStrokes] = useState<Point2D[][]>([]);
   const [currentStroke, setCurrentStroke] = useState<Point2D[]>([]);
   const [ballPos, setBallPos] = useState<Point2D>(level.start);
+  const [ballTrail, setBallTrail] = useState<Point2D[]>([]);
   const [isSimulating, setIsSimulating] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [score, setScore] = useState(0);
@@ -90,6 +97,7 @@ export const DrawSolveGame: React.FC = () => {
         running: false,
       };
       setBallPos(lvl.start);
+      setBallTrail([]);
     },
     [level, stopPhysics]
   );
@@ -139,8 +147,8 @@ export const DrawSolveGame: React.FC = () => {
         if (s.x < BALL_R) {
           s.x = BALL_R;
           s.vx = Math.abs(s.vx) * 0.6;
-        } else if (s.x > CANVAS_W - BALL_R) {
-          s.x = CANVAS_W - BALL_R;
+        } else if (s.x > LOGICAL_W - BALL_R) {
+          s.x = LOGICAL_W - BALL_R;
           s.vx = -Math.abs(s.vx) * 0.6;
         }
 
@@ -169,6 +177,7 @@ export const DrawSolveGame: React.FC = () => {
       }
 
       setBallPos({ x: s.x, y: s.y });
+      setBallTrail((prev) => [...prev.slice(-6), { x: s.x, y: s.y }]);
 
       // Check goal reached
       const gx = s.x - level.goal.x;
@@ -195,7 +204,7 @@ export const DrawSolveGame: React.FC = () => {
       }
 
       // Fell out of bounds
-      if (s.y > CANVAS_H + BALL_R * 2) {
+      if (s.y > LOGICAL_H + BALL_R * 2) {
         stopPhysics();
         AudioService.playEffect('gameover');
         resetBallOnly(level);
@@ -208,17 +217,21 @@ export const DrawSolveGame: React.FC = () => {
     rafRef.current = requestAnimationFrame(step);
   };
 
+  const toLogical = (px: number, py: number): Point2D => ({
+    x: Math.max(0, Math.min(LOGICAL_W, (px / DISPLAY_W) * LOGICAL_W)),
+    y: Math.max(0, Math.min(LOGICAL_H, (py / DISPLAY_H) * LOGICAL_H)),
+  });
+
   const beginStrokeAt = (x: number, y: number) => {
     if (isSimulating || overlay.visible) return;
-    const pt = { x: Math.max(0, Math.min(CANVAS_W, x)), y: Math.max(0, Math.min(CANVAS_H, y)) };
+    const pt = toLogical(x, y);
     currentStrokeRef.current = [pt];
     setCurrentStroke([pt]);
   };
 
   const extendStrokeTo = (x: number, y: number) => {
     if (isSimulating || overlay.visible) return;
-    const cx = Math.max(0, Math.min(CANVAS_W, x));
-    const cy = Math.max(0, Math.min(CANVAS_H, y));
+    const { x: cx, y: cy } = toLogical(x, y);
     const prev = currentStrokeRef.current;
     if (prev.length === 0) {
       currentStrokeRef.current = [{ x: cx, y: cy }];
@@ -337,93 +350,187 @@ export const DrawSolveGame: React.FC = () => {
           >
             <ConfettiBurst active={showConfetti} />
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <Svg width={CANVAS_W} height={CANVAS_H}>
+              <Svg width={DISPLAY_W} height={DISPLAY_H} viewBox={`0 0 ${LOGICAL_W} ${LOGICAL_H}`}>
                 <Defs>
                   <RadialGradient id="drawBall3d" cx="32%" cy="28%" r="70%">
                     <Stop offset="0%" stopColor="#FFE4E6" />
                     <Stop offset="35%" stopColor={Colors.coral} />
                     <Stop offset="100%" stopColor="#991B1B" />
                   </RadialGradient>
+                  <RadialGradient id="goalGlow" cx="50%" cy="50%" r="50%">
+                    <Stop offset="0%" stopColor="rgba(245, 158, 11, 0.45)" />
+                    <Stop offset="65%" stopColor="rgba(251, 191, 36, 0.2)" />
+                    <Stop offset="100%" stopColor="rgba(251, 191, 36, 0)" />
+                  </RadialGradient>
                 </Defs>
-              {/* Goal Zone */}
-              <Circle
-                cx={level.goal.x}
-                cy={level.goal.y}
-                r={GOAL_R}
-                fill="#FEF3C7"
-                stroke={Colors.orange}
-                strokeWidth={3}
-                strokeDasharray="5 4"
-              />
-              <Path
-                d={`M ${level.goal.x} ${level.goal.y - 10} L ${level.goal.x + 3} ${
-                  level.goal.y - 3
-                } L ${level.goal.x + 10} ${level.goal.y - 2} L ${level.goal.x + 5} ${
-                  level.goal.y + 3
-                } L ${level.goal.x + 6} ${level.goal.y + 10} L ${level.goal.x} ${
-                  level.goal.y + 6
-                } L ${level.goal.x - 6} ${level.goal.y + 10} L ${level.goal.x - 5} ${
-                  level.goal.y + 3
-                } L ${level.goal.x - 10} ${level.goal.y - 2} L ${level.goal.x - 3} ${
-                  level.goal.y - 3
-                } Z`}
-                fill={Colors.orange}
-              />
 
-              {/* Static Level Walls */}
-              {level.walls.map((w, idx) => (
-                <Line
-                  key={idx}
-                  x1={w.x1}
-                  y1={w.y1}
-                  x2={w.x2}
-                  y2={w.y2}
-                  stroke="#334155"
-                  strokeWidth={8}
-                  strokeLinecap="round"
-                />
-              ))}
+                {/* Blueprint Graph Paper Grid */}
+                {GRID_X.map((gx) => (
+                  <Line
+                    key={`gx-${gx}`}
+                    x1={gx}
+                    y1={0}
+                    x2={gx}
+                    y2={LOGICAL_H}
+                    stroke="#E2E8F0"
+                    strokeWidth={0.8}
+                  />
+                ))}
+                {GRID_Y.map((gy) => (
+                  <Line
+                    key={`gy-${gy}`}
+                    x1={0}
+                    y1={gy}
+                    x2={LOGICAL_W}
+                    y2={gy}
+                    stroke="#E2E8F0"
+                    strokeWidth={0.8}
+                  />
+                ))}
 
-              {/* Player Ink Strokes */}
-              {strokes.map((st, idx) => (
-                <Path
-                  key={idx}
-                  d={pointsToSvgPath(st)}
-                  stroke={Colors.electricBlue}
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              ))}
-              {currentStroke.length > 1 ? (
-                <Path
-                  d={pointsToSvgPath(currentStroke)}
-                  stroke={Colors.cyanLight}
-                  strokeWidth={6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  fill="none"
-                />
-              ) : null}
-
-              {/* 3D Glossy Physics Ball */}
-              <G>
+                {/* Start Spawn Ring */}
                 <Circle
-                  cx={ballPos.x}
-                  cy={ballPos.y}
-                  r={BALL_R}
-                  fill="url(#drawBall3d)"
-                  stroke="#FFFFFF"
+                  cx={level.start.x}
+                  cy={level.start.y}
+                  r={BALL_R + 5}
+                  fill="none"
+                  stroke="rgba(244, 63, 94, 0.25)"
                   strokeWidth={2}
+                  strokeDasharray="3 3"
                 />
+
+                {/* Goal Zone with Glow */}
+                <Circle cx={level.goal.x} cy={level.goal.y} r={GOAL_R + 12} fill="url(#goalGlow)" />
                 <Circle
-                  cx={ballPos.x - 4}
-                  cy={ballPos.y - 4.5}
-                  r={3.5}
-                  fill="rgba(255,255,255,0.85)"
+                  cx={level.goal.x}
+                  cy={level.goal.y}
+                  r={GOAL_R}
+                  fill="#FEF3C7"
+                  stroke={Colors.orange}
+                  strokeWidth={3}
+                  strokeDasharray="5 4"
                 />
-              </G>
+                <Path
+                  d={`M ${level.goal.x} ${level.goal.y - 10} L ${level.goal.x + 3} ${
+                    level.goal.y - 3
+                  } L ${level.goal.x + 10} ${level.goal.y - 2} L ${level.goal.x + 5} ${
+                    level.goal.y + 3
+                  } L ${level.goal.x + 6} ${level.goal.y + 10} L ${level.goal.x} ${
+                    level.goal.y + 6
+                  } L ${level.goal.x - 6} ${level.goal.y + 10} L ${level.goal.x - 5} ${
+                    level.goal.y + 3
+                  } L ${level.goal.x - 10} ${level.goal.y - 2} L ${level.goal.x - 3} ${
+                    level.goal.y - 3
+                  } Z`}
+                  fill={Colors.orange}
+                />
+
+                {/* 3D Beveled Static Level Walls */}
+                {level.walls.map((w, idx) => (
+                  <G key={idx}>
+                    <Line
+                      x1={w.x1}
+                      y1={w.y1 + 2.5}
+                      x2={w.x2}
+                      y2={w.y2 + 2.5}
+                      stroke="rgba(15, 23, 42, 0.2)"
+                      strokeWidth={9}
+                      strokeLinecap="round"
+                    />
+                    <Line
+                      x1={w.x1}
+                      y1={w.y1}
+                      x2={w.x2}
+                      y2={w.y2}
+                      stroke="#334155"
+                      strokeWidth={8}
+                      strokeLinecap="round"
+                    />
+                    <Line
+                      x1={w.x1}
+                      y1={w.y1 - 1.5}
+                      x2={w.x2}
+                      y2={w.y2 - 1.5}
+                      stroke="#64748B"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                    />
+                  </G>
+                ))}
+
+                {/* Glowing Player Ink Strokes */}
+                {strokes.map((st, idx) => {
+                  const d = pointsToSvgPath(st);
+                  return (
+                    <G key={idx}>
+                      <Path
+                        d={d}
+                        stroke="rgba(37, 99, 235, 0.22)"
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                      <Path
+                        d={d}
+                        stroke={Colors.electricBlue}
+                        strokeWidth={5.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    </G>
+                  );
+                })}
+                {currentStroke.length > 1 ? (
+                  <G>
+                    <Path
+                      d={pointsToSvgPath(currentStroke)}
+                      stroke="rgba(14, 165, 233, 0.25)"
+                      strokeWidth={11}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    <Path
+                      d={pointsToSvgPath(currentStroke)}
+                      stroke={Colors.cyanLight}
+                      strokeWidth={5.5}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  </G>
+                ) : null}
+
+                {/* Ball Motion Trail */}
+                {ballTrail.map((pt, idx) => (
+                  <Circle
+                    key={idx}
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={Math.max(3, BALL_R * ((idx + 1) / (ballTrail.length + 2)))}
+                    fill="rgba(244, 63, 94, 0.22)"
+                  />
+                ))}
+
+                {/* 3D Glossy Physics Ball */}
+                <G>
+                  <Circle
+                    cx={ballPos.x}
+                    cy={ballPos.y}
+                    r={BALL_R}
+                    fill="url(#drawBall3d)"
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                  />
+                  <Circle
+                    cx={ballPos.x - 4}
+                    cy={ballPos.y - 4.5}
+                    r={3.5}
+                    fill="rgba(255,255,255,0.85)"
+                  />
+                </G>
               </Svg>
             </View>
           </View>
@@ -520,12 +627,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   canvas: {
-    width: CANVAS_W,
-    height: CANVAS_H,
-    backgroundColor: '#FFFFFF',
+    width: DISPLAY_W,
+    height: DISPLAY_H,
+    backgroundColor: '#F8FAFC',
     borderRadius: Radii.xl,
     borderWidth: 2.5,
-    borderColor: Colors.borderSubtle,
+    borderColor: Colors.borderBright,
     overflow: 'hidden',
   },
   controlsRow: {

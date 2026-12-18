@@ -1,34 +1,51 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Dimensions, GestureResponderEvent, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  Dimensions,
+  GestureResponderEvent,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, G, Path } from 'react-native-svg';
+import Svg from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { UniverseBackground } from '@/components';
+import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import {
+  AnimatedCatchBurst,
+  AnimatedCatchPopup,
+  CatchBurst,
+  CatchPopup,
+  FallingItem,
+  ItemKind,
+  LaneBackdrop,
+  NeonPaddle,
+  renderFallingItemSvg,
+  renderSvgDefs,
+} from './TwoHandsVisuals';
 
-const ARENA_W = Math.min(Dimensions.get('window').width - 28, 380);
+const { width: WINDOW_W, height: WINDOW_H } = Dimensions.get('window');
+const ARENA_W = Math.min(WINDOW_W - 24, 392);
 const LANE_GAP = 10;
 const LANE_W = (ARENA_W - LANE_GAP) / 2;
-const ARENA_H = 420;
-const PADDLE_W = 64;
-const PADDLE_Y = ARENA_H - 44;
-
-type ItemKind = 'star' | 'gem' | 'bomb';
-
-interface FallingItem {
-  id: number;
-  lane: 'left' | 'right';
-  x: number;
-  y: number;
-  kind: ItemKind;
-  speed: number;
-}
+const ARENA_H = Math.max(360, Math.min(450, WINDOW_H - 230));
+const PADDLE_W = 68;
+const PADDLE_Y = ARENA_H - 46;
+const FEVER_THRESHOLD = 5;
 
 export const TwoHandsChallengeGame: React.FC = () => {
   const router = useRouter();
@@ -37,9 +54,15 @@ export const TwoHandsChallengeGame: React.FC = () => {
   const [leftX, setLeftX] = useState((LANE_W - PADDLE_W) / 2);
   const [rightX, setRightX] = useState((LANE_W - PADDLE_W) / 2);
   const [items, setItems] = useState<FallingItem[]>([]);
+  const [bursts, setBursts] = useState<CatchBurst[]>([]);
+  const [popups, setPopups] = useState<CatchPopup[]>([]);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [lives, setLives] = useState(3);
+  const [leftShield, setLeftShield] = useState(false);
+  const [rightShield, setRightShield] = useState(false);
+  const [showConfetti, setShowConfetti] = useState(false);
+
   const [overlay, setOverlay] = useState<{
     visible: boolean;
     mode: OverlayMode;
@@ -53,14 +76,57 @@ export const TwoHandsChallengeGame: React.FC = () => {
     score: 0,
     combo: 0,
     lives: 3,
+    leftShield: false,
+    rightShield: false,
     nextId: 1,
-    spawnTick: 0,
+    spawnAccum: 0,
+    lastFrame: 0,
     playing: false,
     keys: { a: false, d: false, left: false, right: false },
   });
+
   const rafRef = useRef<number | null>(null);
   const arenaRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const arenaOriginXRef = useRef(0);
+
+  // Reanimated arena shake + danger flash
+  const shakeX = useSharedValue(0);
+  const dangerOpacity = useSharedValue(0);
+
+  const arenaAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: shakeX.value }],
+  }));
+
+  const dangerFlashStyle = useAnimatedStyle(() => ({
+    opacity: dangerOpacity.value,
+  }));
+
+  const triggerBombFeedback = useCallback(() => {
+    shakeX.value = withSequence(
+      withTiming(-8, { duration: 40 }),
+      withTiming(8, { duration: 40 }),
+      withTiming(-5, { duration: 40 }),
+      withTiming(5, { duration: 40 }),
+      withTiming(0, { duration: 40 })
+    );
+    dangerOpacity.value = withSequence(
+      withTiming(0.35, { duration: 60 }),
+      withTiming(0, { duration: 240 })
+    );
+  }, [dangerOpacity, shakeX]);
+
+  const addEffect = useCallback(
+    (lane: 'left' | 'right', x: number, y: number, text: string, color: string) => {
+      const id = Date.now() + Math.random();
+      setBursts((prev) => [...prev.slice(-5), { id, lane, x, y, color }]);
+      setPopups((prev) => [...prev.slice(-5), { id: id + 0.1, lane, x, y, text, color }]);
+      setTimeout(() => {
+        setBursts((prev) => prev.filter((b) => b.id !== id));
+        setPopups((prev) => prev.filter((p) => p.id !== id + 0.1));
+      }, 660);
+    },
+    []
+  );
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -78,9 +144,10 @@ export const TwoHandsChallengeGame: React.FC = () => {
       setOverlay({ visible: true, mode: 'paused' });
     }
   }, [stopLoop]);
+
   useAppStatePause(handleBackgroundPause, !overlay.visible);
 
-  // Optional keyboard support on Web (A/D for Left Hand, ArrowLeft/ArrowRight for Right Hand)
+  // Keyboard support on Web (A/D for Left Hand, ArrowLeft/ArrowRight for Right Hand)
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (down: boolean) => (e: KeyboardEvent) => {
@@ -117,78 +184,144 @@ export const TwoHandsChallengeGame: React.FC = () => {
 
   const startLoop = useCallback(() => {
     stopLoop();
-    const tick = () => {
+    simRef.current.lastFrame = 0;
+
+    const tick = (now: number) => {
       const s = simRef.current;
       if (!s.playing) return;
 
+      const dt =
+        s.lastFrame === 0
+          ? 1
+          : Math.min(2.2, Math.max(0.4, (now - s.lastFrame) / 16.667));
+      s.lastFrame = now;
+
       // Apply keyboard movement if held on Web
+      const keyStep = 6.2 * dt;
       if (s.keys.a) {
-        s.leftX = Math.max(4, s.leftX - 5.5);
+        s.leftX = Math.max(4, s.leftX - keyStep);
         setLeftX(s.leftX);
       }
       if (s.keys.d) {
-        s.leftX = Math.min(LANE_W - PADDLE_W - 4, s.leftX + 5.5);
+        s.leftX = Math.min(LANE_W - PADDLE_W - 4, s.leftX + keyStep);
         setLeftX(s.leftX);
       }
       if (s.keys.left) {
-        s.rightX = Math.max(4, s.rightX - 5.5);
+        s.rightX = Math.max(4, s.rightX - keyStep);
         setRightX(s.rightX);
       }
       if (s.keys.right) {
-        s.rightX = Math.min(LANE_W - PADDLE_W - 4, s.rightX + 5.5);
+        s.rightX = Math.min(LANE_W - PADDLE_W - 4, s.rightX + keyStep);
         setRightX(s.rightX);
       }
 
-      s.spawnTick += 1;
-      const spawnEvery = Math.max(26, 44 - Math.floor(s.score / 12));
-      if (s.spawnTick >= spawnEvery) {
-        s.spawnTick = 0;
+      s.spawnAccum += dt;
+      const spawnEvery = Math.max(24, 42 - Math.floor(s.score / 14));
+      if (s.spawnAccum >= spawnEvery) {
+        s.spawnAccum = 0;
         const lane: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
         const roll = Math.random();
-        const kind: ItemKind = roll < 0.25 ? 'bomb' : roll < 0.42 ? 'gem' : 'star';
-        const speed = Math.min(5.2, 2.3 + s.score * 0.02);
+        const needsHeart = s.lives < 3 && roll < 0.05;
+        const needsShield = !(lane === 'left' ? s.leftShield : s.rightShield) && roll >= 0.05 && roll < 0.11;
+
+        let kind: ItemKind = 'star';
+        if (needsHeart) kind = 'heart';
+        else if (needsShield) kind = 'shield';
+        else if (roll < 0.31) kind = 'bomb';
+        else if (roll < 0.49) kind = 'gem';
+
+        const speed = Math.min(5.6, 2.4 + s.score * 0.016);
         s.nextId += 1;
         s.items.push({
           id: s.nextId,
           lane,
-          x: 20 + Math.random() * (LANE_W - 40),
+          x: 22 + Math.random() * (LANE_W - 44),
           y: -22,
           kind,
           speed,
+          rot: 0,
+          rotSpeed: kind === 'star' || kind === 'gem' ? (Math.random() > 0.5 ? 2.4 : -2.4) : 0,
         });
       }
 
       const nextItems: FallingItem[] = [];
       for (const item of s.items) {
-        item.y += item.speed;
+        item.y += item.speed * dt;
+        item.rot = (item.rot + item.rotSpeed * dt) % 360;
+
         const paddleX = item.lane === 'left' ? s.leftX : s.rightX;
-        const hitY = item.y + 14 >= PADDLE_Y && item.y - 14 <= PADDLE_Y + 18;
+        const hitY = item.y + 14 >= PADDLE_Y && item.y - 14 <= PADDLE_Y + 20;
         const hitX = item.x + 14 >= paddleX && item.x - 14 <= paddleX + PADDLE_W;
 
         if (hitY && hitX) {
           if (item.kind === 'bomb') {
-            s.lives -= 1;
-            s.combo = 0;
-            setLives(s.lives);
-            setCombo(0);
-            AudioService.playEffect('gameover');
-            if (s.lives <= 0) {
-              endGame();
-              return;
+            const hasShield = item.lane === 'left' ? s.leftShield : s.rightShield;
+            if (hasShield) {
+              if (item.lane === 'left') {
+                s.leftShield = false;
+                setLeftShield(false);
+              } else {
+                s.rightShield = false;
+                setRightShield(false);
+              }
+              AudioService.playEffect('pop');
+              void AudioService.playHaptic('medium');
+              addEffect(item.lane, item.x, PADDLE_Y, 'SHIELDED!', '#34D399');
+            } else {
+              s.lives -= 1;
+              s.combo = 0;
+              setLives(s.lives);
+              setCombo(0);
+              setShowConfetti(false);
+              triggerBombFeedback();
+              AudioService.playEffect('gameover');
+              addEffect(item.lane, item.x, PADDLE_Y, '-1 LIFE!', '#F87171');
+              if (s.lives <= 0) {
+                endGame();
+                return;
+              }
             }
+          } else if (item.kind === 'shield') {
+            if (item.lane === 'left') {
+              s.leftShield = true;
+              setLeftShield(true);
+            } else {
+              s.rightShield = true;
+              setRightShield(true);
+            }
+            AudioService.playEffect('success');
+            addEffect(item.lane, item.x, PADDLE_Y, 'SHIELD!', '#34D399');
+          } else if (item.kind === 'heart') {
+            s.lives = Math.min(3, s.lives + 1);
+            setLives(s.lives);
+            AudioService.playEffect('success');
+            addEffect(item.lane, item.x, PADDLE_Y, '+1 LIFE!', '#FB7185');
           } else {
             s.combo += 1;
-            const pts = (item.kind === 'gem' ? 10 : 5) + (s.combo > 2 ? 3 : 0);
+            const isFever = s.combo >= FEVER_THRESHOLD;
+            const basePts = item.kind === 'gem' ? 10 : 5;
+            const pts = basePts * (isFever ? 2 : 1) + (s.combo > 2 ? 2 : 0);
             s.score += pts;
             setCombo(s.combo);
             setScore(s.score);
+            if (s.combo > 0 && s.combo % 10 === 0) {
+              setShowConfetti(true);
+              setTimeout(() => setShowConfetti(false), 1200);
+            }
             AudioService.playEffect('coin');
+            addEffect(
+              item.lane,
+              item.x,
+              PADDLE_Y,
+              isFever ? `+${pts} 2X!` : `+${pts}`,
+              item.kind === 'gem' ? '#67E8F9' : '#FDE047'
+            );
           }
           continue;
         }
 
         if (item.y > ARENA_H + 24) {
-          if (item.kind !== 'bomb') {
+          if (item.kind === 'star' || item.kind === 'gem') {
             s.combo = 0;
             setCombo(0);
           }
@@ -201,8 +334,9 @@ export const TwoHandsChallengeGame: React.FC = () => {
       setItems(nextItems.map((it) => ({ ...it })));
       rafRef.current = requestAnimationFrame(tick);
     };
+
     rafRef.current = requestAnimationFrame(tick);
-  }, [endGame, stopLoop]);
+  }, [addEffect, endGame, stopLoop, triggerBombFeedback]);
 
   const resetGame = useCallback(
     (showIntro = false) => {
@@ -215,17 +349,25 @@ export const TwoHandsChallengeGame: React.FC = () => {
         score: 0,
         combo: 0,
         lives: 3,
+        leftShield: false,
+        rightShield: false,
         nextId: 1,
-        spawnTick: 0,
+        spawnAccum: 0,
+        lastFrame: 0,
         playing: !showIntro,
         keys: { a: false, d: false, left: false, right: false },
       };
       setLeftX(mid);
       setRightX(mid);
       setItems([]);
+      setBursts([]);
+      setPopups([]);
       setScore(0);
       setCombo(0);
       setLives(3);
+      setLeftShield(false);
+      setRightShield(false);
+      setShowConfetti(false);
       setOverlay({ visible: showIntro, mode: 'intro' });
       if (!showIntro) startLoop();
     },
@@ -234,7 +376,7 @@ export const TwoHandsChallengeGame: React.FC = () => {
 
   /**
    * True Multi-Touch Handler:
-   * Reads `e.nativeEvent.touches` so BOTH thumbs can steer Left & Right lanes simultaneously!
+   * Reads `e.nativeEvent.touches` so BOTH thumbs can steer Left & Right lanes simultaneously.
    */
   const handleMultiTouch = (e: GestureResponderEvent) => {
     const s = simRef.current;
@@ -271,47 +413,7 @@ export const TwoHandsChallengeGame: React.FC = () => {
     }
   };
 
-  const renderItemSvg = (item: FallingItem) => {
-    if (item.kind === 'bomb') {
-      return (
-        <G key={item.id}>
-          <Circle cx={item.x} cy={item.y} r={14} fill="#1E293B" stroke="#EF4444" strokeWidth={3} />
-          <Circle cx={item.x} cy={item.y} r={5} fill="#EF4444" />
-          <Circle cx={item.x + 6} cy={item.y - 12} r={3.5} fill={Colors.yellow} />
-        </G>
-      );
-    }
-    if (item.kind === 'gem') {
-      return (
-        <G key={item.id}>
-          <Path
-            d={`M ${item.x} ${item.y - 14} L ${item.x + 12} ${item.y} L ${item.x} ${
-              item.y + 14
-            } L ${item.x - 12} ${item.y} Z`}
-            fill={Colors.cyan}
-            stroke="#FFFFFF"
-            strokeWidth={2}
-          />
-        </G>
-      );
-    }
-    return (
-      <G key={item.id}>
-        <Path
-          d={`M ${item.x} ${item.y - 14} L ${item.x + 4} ${item.y - 4} L ${item.x + 14} ${
-            item.y - 3
-          } L ${item.x + 6} ${item.y + 4} L ${item.x + 9} ${item.y + 14} L ${item.x} ${
-            item.y + 8
-          } L ${item.x - 9} ${item.y + 14} L ${item.x - 6} ${item.y + 4} L ${item.x - 14} ${
-            item.y - 3
-          } L ${item.x - 4} ${item.y - 4} Z`}
-          fill={Colors.yellow}
-          stroke="#D97706"
-          strokeWidth={1.5}
-        />
-      </G>
-    );
-  };
+  const fever = combo >= FEVER_THRESHOLD;
 
   return (
     <UniverseBackground>
@@ -340,50 +442,146 @@ export const TwoHandsChallengeGame: React.FC = () => {
               />
             ))}
           </View>
-          <View style={styles.comboPill}>
-            <Text style={styles.comboText}>
-              {combo > 1 ? `Combo x${combo}!` : 'Catch Stars & Gems • Dodge Bombs'}
+          <View style={[styles.comboPill, fever && styles.comboPillFever]}>
+            <Ionicons
+              name={fever ? 'flame' : 'sparkles'}
+              size={13}
+              color={fever ? '#D97706' : Colors.electricBlue}
+            />
+            <Text style={[styles.comboText, fever && { color: '#92400E' }]}>
+              {fever
+                ? `FEVER 2X • x${combo}`
+                : combo > 1
+                  ? `Combo x${combo}`
+                  : 'Catch Stars & Gems'}
             </Text>
           </View>
         </View>
 
         <View style={styles.arenaWrap}>
-          <View
-            ref={arenaRef}
-            onLayout={() => {
-              arenaRef.current?.measureInWindow((wx) => {
-                arenaOriginXRef.current = wx;
-              });
-            }}
-            style={styles.arena}
-            onStartShouldSetResponder={() => true}
-            onMoveShouldSetResponder={() => true}
-            onResponderGrant={(e) => {
-              arenaRef.current?.measureInWindow((wx) => {
-                arenaOriginXRef.current = wx;
-              });
-              handleMultiTouch(e);
-            }}
-            onResponderMove={handleMultiTouch}
-          >
-            {/* Left Lane */}
-            <View pointerEvents="none" style={[styles.lane, styles.leftLane, Shadows.card]}>
-              <Text style={styles.laneLabel}>LEFT HAND</Text>
-              <Svg width={LANE_W} height={ARENA_H} style={StyleSheet.absoluteFill}>
-                {items.filter((i) => i.lane === 'left').map(renderItemSvg)}
-              </Svg>
-              <View style={[styles.paddle, { left: leftX, backgroundColor: Colors.coral }]} />
-            </View>
+          <Animated.View style={arenaAnimStyle}>
+            <View
+              ref={arenaRef}
+              onLayout={() => {
+                arenaRef.current?.measureInWindow((wx) => {
+                  arenaOriginXRef.current = wx;
+                });
+              }}
+              style={styles.arena}
+              onStartShouldSetResponder={() => true}
+              onMoveShouldSetResponder={() => true}
+              onResponderGrant={(e) => {
+                arenaRef.current?.measureInWindow((wx) => {
+                  arenaOriginXRef.current = wx;
+                });
+                handleMultiTouch(e);
+              }}
+              onResponderMove={handleMultiTouch}
+            >
+              <ConfettiBurst active={showConfetti} />
 
-            {/* Right Lane */}
-            <View pointerEvents="none" style={[styles.lane, styles.rightLane, Shadows.card]}>
-              <Text style={styles.laneLabel}>RIGHT HAND</Text>
-              <Svg width={LANE_W} height={ARENA_H} style={StyleSheet.absoluteFill}>
-                {items.filter((i) => i.lane === 'right').map(renderItemSvg)}
-              </Svg>
-              <View style={[styles.paddle, { left: rightX, backgroundColor: Colors.electricBlue }]} />
+              {/* Left Lane */}
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.lane,
+                  styles.leftLane,
+                  Shadows.floating,
+                  fever && styles.feverLaneBorder,
+                ]}
+              >
+                <LaneBackdrop side="left" fever={fever} />
+                <View style={styles.laneHeader}>
+                  <Text style={styles.laneLabel}>LEFT THUMB</Text>
+                  {leftShield ? (
+                    <View style={styles.shieldTag}>
+                      <Ionicons name="shield-checkmark" size={11} color="#10B981" />
+                    </View>
+                  ) : null}
+                </View>
+
+                <Svg width={LANE_W} height={ARENA_H} style={StyleSheet.absoluteFill}>
+                  {renderSvgDefs()}
+                  {items.filter((i) => i.lane === 'left').map(renderFallingItemSvg)}
+                </Svg>
+
+                {bursts
+                  .filter((b) => b.lane === 'left')
+                  .map((b) => (
+                    <AnimatedCatchBurst key={b.id} burst={b} />
+                  ))}
+                {popups
+                  .filter((p) => p.lane === 'left')
+                  .map((p) => (
+                    <AnimatedCatchPopup key={p.id} popup={p} />
+                  ))}
+
+                <NeonPaddle
+                  side="left"
+                  x={leftX}
+                  y={PADDLE_Y}
+                  width={PADDLE_W}
+                  shielded={leftShield}
+                  fever={fever}
+                />
+                <Text style={styles.thumbZoneText}>SLIDE HERE</Text>
+              </View>
+
+              {/* Right Lane */}
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.lane,
+                  styles.rightLane,
+                  Shadows.floating,
+                  fever && styles.feverLaneBorder,
+                ]}
+              >
+                <LaneBackdrop side="right" fever={fever} />
+                <View style={styles.laneHeader}>
+                  <Text style={styles.laneLabel}>RIGHT THUMB</Text>
+                  {rightShield ? (
+                    <View style={styles.shieldTag}>
+                      <Ionicons name="shield-checkmark" size={11} color="#10B981" />
+                    </View>
+                  ) : null}
+                </View>
+
+                <Svg width={LANE_W} height={ARENA_H} style={StyleSheet.absoluteFill}>
+                  {renderSvgDefs()}
+                  {items.filter((i) => i.lane === 'right').map(renderFallingItemSvg)}
+                </Svg>
+
+                {bursts
+                  .filter((b) => b.lane === 'right')
+                  .map((b) => (
+                    <AnimatedCatchBurst key={b.id} burst={b} />
+                  ))}
+                {popups
+                  .filter((p) => p.lane === 'right')
+                  .map((p) => (
+                    <AnimatedCatchPopup key={p.id} popup={p} />
+                  ))}
+
+                <NeonPaddle
+                  side="right"
+                  x={rightX}
+                  y={PADDLE_Y}
+                  width={PADDLE_W}
+                  shielded={rightShield}
+                  fever={fever}
+                />
+                <Text style={styles.thumbZoneText}>SLIDE HERE</Text>
+              </View>
+
+              {/* Bomb Danger Flash Overlay */}
+              <Animated.View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, styles.dangerFlash, dangerFlashStyle]}
+              />
             </View>
-          </View>
+          </Animated.View>
+
           {Platform.OS === 'web' ? (
             <Text style={styles.webHint}>PC Tip: Use A/D (Left) & ←/→ (Right) keys together!</Text>
           ) : null}
@@ -401,7 +599,7 @@ export const TwoHandsChallengeGame: React.FC = () => {
           }
           subtitle={
             overlay.mode === 'intro'
-              ? 'Use BOTH thumbs at the same time!\n• Catch Gold Stars (+5) & Cyan Gems (+10).\n• Dodge dark Red Bombs!'
+              ? 'Slide BOTH thumbs simultaneously!\n• Stars (+5) & Gems (+10) — reach 5 Combo for 2x FEVER!\n• Catch Shields & Hearts, dodge Red Bombs!'
               : overlay.mode === 'paused'
                 ? 'Shake out your thumbs and jump back in!'
                 : `Great coordination! You scored ${score} points.`
@@ -445,9 +643,18 @@ const styles = StyleSheet.create({
   },
   heartsRow: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 5,
+    backgroundColor: Colors.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
   },
   comboPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: Colors.surface,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -455,8 +662,13 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.borderSubtle,
   },
+  comboPillFever: {
+    backgroundColor: '#FEF08A',
+    borderColor: '#F59E0B',
+  },
   comboText: {
-    ...Typography.caption,
+    ...Typography.badge,
+    fontSize: 11,
     color: Colors.textPrimary,
   },
   arenaWrap: {
@@ -474,32 +686,53 @@ const styles = StyleSheet.create({
   lane: {
     width: LANE_W,
     height: ARENA_H,
-    backgroundColor: '#FFFFFF',
     borderRadius: Radii.xl,
     borderWidth: 2,
     overflow: 'hidden',
   },
   leftLane: {
-    borderColor: '#FECDD3',
+    borderColor: 'rgba(251, 113, 133, 0.55)',
   },
   rightLane: {
-    borderColor: '#BFDBFE',
+    borderColor: 'rgba(56, 189, 248, 0.55)',
+  },
+  feverLaneBorder: {
+    borderColor: '#FACC15',
+    borderWidth: 2.5,
+  },
+  laneHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 10,
+    zIndex: 5,
   },
   laneLabel: {
     ...Typography.badge,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    marginTop: 10,
+    color: 'rgba(255, 255, 255, 0.68)',
     fontSize: 10,
+    letterSpacing: 0.8,
   },
-  paddle: {
+  shieldTag: {
+    backgroundColor: 'rgba(16, 185, 129, 0.25)',
+    borderRadius: 999,
+    padding: 2,
+  },
+  thumbZoneText: {
     position: 'absolute',
-    top: PADDLE_Y,
-    width: PADDLE_W,
-    height: 16,
-    borderRadius: Radii.pill,
-    borderBottomWidth: 3,
-    borderBottomColor: 'rgba(0,0,0,0.2)',
+    bottom: 8,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    color: 'rgba(255, 255, 255, 0.28)',
+  },
+  dangerFlash: {
+    backgroundColor: '#EF4444',
+    borderRadius: Radii.xl,
   },
   webHint: {
     ...Typography.caption,

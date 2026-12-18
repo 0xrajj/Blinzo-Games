@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Circle, Defs, G, Path, RadialGradient, Stop } from 'react-native-svg';
 import { UniverseBackground } from '@/components';
 import { GameHUD } from '@/components/game/GameHUD';
@@ -11,11 +12,23 @@ import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
-const STAGE_W = Math.min(Dimensions.get('window').width - 32, 360);
-const STAGE_H = 460;
+const { width: WIN_W, height: WIN_H } = Dimensions.get('window');
+const STAGE_W = Math.min(WIN_W - 20, 400);
+const STAGE_H = Math.max(420, WIN_H - 195);
 const BALL_R = 11;
-const RING_R = 62;
+const RING_R = 64;
 const RING_STROKE = 14;
+
+const BG_STARS = [
+  { x: 0.14, y: 0.12, r: 1.8 },
+  { x: 0.82, y: 0.18, r: 2.2 },
+  { x: 0.25, y: 0.34, r: 1.5 },
+  { x: 0.72, y: 0.42, r: 2.0 },
+  { x: 0.12, y: 0.62, r: 2.1 },
+  { x: 0.88, y: 0.68, r: 1.6 },
+  { x: 0.34, y: 0.82, r: 1.8 },
+  { x: 0.66, y: 0.88, r: 2.2 },
+];
 
 const SWITCH_COLORS = ['#06B6D4', '#FF5A5F', '#FFC800', '#10B981'] as const;
 
@@ -54,12 +67,14 @@ export const ColorSwitchGame: React.FC = () => {
     cameraY: number;
     rings: ColorRing[];
     bursts: Array<{ id: number; y: number; color: string; ttl: number }>;
+    trailY: number[];
   }>({
-    ballY: 360,
+    ballY: STAGE_H - 100,
     ballColorIdx: 0,
     cameraY: 0,
     rings: [],
     bursts: [],
+    trailY: [],
   });
   const [score, setScore] = useState(0);
   const [overlay, setOverlay] = useState<{
@@ -69,14 +84,16 @@ export const ColorSwitchGame: React.FC = () => {
   }>({ visible: true, mode: 'intro' });
 
   const simRef = useRef({
-    ballY: 360,
+    ballY: STAGE_H - 100,
     vy: 0,
     ballColorIdx: 0,
     cameraY: 0,
     score: 0,
     rings: [] as ColorRing[],
     bursts: [] as Array<{ id: number; y: number; color: string; ttl: number }>,
+    trailY: [] as number[],
     nextId: 1,
+    lastFrame: 0,
     playing: false,
   });
   const rafRef = useRef<number | null>(null);
@@ -122,13 +139,21 @@ export const ColorSwitchGame: React.FC = () => {
 
   const startLoop = useCallback(() => {
     stopLoop();
-    const tick = () => {
+    simRef.current.lastFrame = 0;
+    const tick = (now: number) => {
       const s = simRef.current;
       if (!s.playing) return;
 
+      const dt =
+        s.lastFrame === 0
+          ? 1
+          : Math.min(2.0, Math.max(0.4, (now - s.lastFrame) / 16.667));
+      s.lastFrame = now;
+
       // Gravity & movement
-      s.vy += 0.3;
-      s.ballY += s.vy;
+      s.vy += 0.3 * dt;
+      s.ballY += s.vy * dt;
+      s.trailY = [...s.trailY.slice(-5), s.ballY];
 
       // Camera follows upward
       const screenY = s.ballY - s.cameraY;
@@ -144,7 +169,7 @@ export const ColorSwitchGame: React.FC = () => {
 
       // Update rings & check collisions
       for (const ring of s.rings) {
-        ring.rotation = (ring.rotation + ring.speed + 360) % 360;
+        ring.rotation = (ring.rotation + ring.speed * dt + 360) % 360;
 
         // Star pickup at ring center
         if (!ring.starCollected && Math.abs(s.ballY - ring.y) < 18) {
@@ -215,6 +240,7 @@ export const ColorSwitchGame: React.FC = () => {
         cameraY: s.cameraY,
         rings: s.rings.map((r) => ({ ...r })),
         bursts: [...s.bursts],
+        trailY: [...s.trailY],
       });
 
       rafRef.current = requestAnimationFrame(tick);
@@ -240,24 +266,28 @@ export const ColorSwitchGame: React.FC = () => {
     (showIntro = false) => {
       stopLoop();
       const rings = buildInitialRings();
+      const startY = STAGE_H - 100;
       simRef.current = {
-        ballY: 360,
+        ballY: startY,
         vy: 0,
         ballColorIdx: 0,
         cameraY: 0,
         score: 0,
         rings,
         bursts: [],
+        trailY: [],
         nextId: rings.length,
+        lastFrame: 0,
         playing: !showIntro,
       };
       setScore(0);
       setRenderState({
-        ballY: 360,
+        ballY: startY,
         ballColorIdx: 0,
         cameraY: 0,
         rings,
         bursts: [],
+        trailY: [],
       });
       setOverlay({ visible: showIntro, mode: 'intro' });
       if (!showIntro) startLoop();
@@ -296,7 +326,13 @@ export const ColorSwitchGame: React.FC = () => {
         <Text style={styles.tipText}>Tap to bounce — only pass through your ball’s color!</Text>
 
         <View style={styles.stageWrap}>
-          <Pressable onPress={handleHop} style={[styles.stage, Shadows.floating]}>
+          <Pressable onPressIn={handleHop} style={[styles.stage, Shadows.floating]}>
+            <LinearGradient
+              colors={['#090D16', '#1E1B4B', '#0F172A']}
+              start={{ x: 0.2, y: 0 }}
+              end={{ x: 0.8, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
             <Svg width={STAGE_W} height={STAGE_H}>
               <Defs>
                 {SWITCH_COLORS.map((col, idx) => (
@@ -313,6 +349,19 @@ export const ColorSwitchGame: React.FC = () => {
                   </RadialGradient>
                 ))}
               </Defs>
+
+              {/* Cosmic Background Stars */}
+              {BG_STARS.map((st, idx) => (
+                <Circle
+                  key={`bg-star-${idx}`}
+                  cx={st.x * STAGE_W}
+                  cy={st.y * STAGE_H}
+                  r={st.r}
+                  fill="#FFFFFF"
+                  opacity={0.45}
+                />
+              ))}
+
               {renderState.rings.map((ring) => {
                 const screenY = ring.y - renderState.cameraY;
                 const switcherScreenY = ring.switcherY - renderState.cameraY;
@@ -320,30 +369,42 @@ export const ColorSwitchGame: React.FC = () => {
                   <G key={ring.id}>
                     <G transform={`rotate(${ring.rotation}, ${cx}, ${screenY})`}>
                       {SWITCH_COLORS.map((col, idx) => (
-                        <Path
-                          key={col}
-                          d={describeArc(cx, screenY, RING_R, idx * 90 + 2, (idx + 1) * 90 - 2)}
-                          stroke={col}
-                          strokeWidth={RING_STROKE}
-                          strokeLinecap="butt"
-                          fill="none"
-                        />
+                        <G key={col}>
+                          <Path
+                            d={describeArc(cx, screenY, RING_R, idx * 90 + 2, (idx + 1) * 90 - 2)}
+                            stroke={col}
+                            strokeWidth={RING_STROKE + 7}
+                            strokeLinecap="butt"
+                            fill="none"
+                            opacity={0.22}
+                          />
+                          <Path
+                            d={describeArc(cx, screenY, RING_R, idx * 90 + 2, (idx + 1) * 90 - 2)}
+                            stroke={col}
+                            strokeWidth={RING_STROKE}
+                            strokeLinecap="butt"
+                            fill="none"
+                          />
+                        </G>
                       ))}
                     </G>
 
                     {!ring.starCollected ? (
-                      <Path
-                        d={`M ${cx} ${screenY - 11} L ${cx + 3} ${screenY - 3} L ${cx + 11} ${
-                          screenY - 2
-                        } L ${cx + 5} ${screenY + 3} L ${cx + 6.5} ${screenY + 11} L ${cx} ${
-                          screenY + 6.5
-                        } L ${cx - 6.5} ${screenY + 11} L ${cx - 5} ${screenY + 3} L ${cx - 11} ${
-                          screenY - 2
-                        } L ${cx - 3} ${screenY - 3} Z`}
-                        fill={Colors.yellow}
-                        stroke="#FFFFFF"
-                        strokeWidth={1.5}
-                      />
+                      <G>
+                        <Circle cx={cx} cy={screenY} r={16} fill="rgba(250, 204, 21, 0.22)" />
+                        <Path
+                          d={`M ${cx} ${screenY - 11} L ${cx + 3} ${screenY - 3} L ${cx + 11} ${
+                            screenY - 2
+                          } L ${cx + 5} ${screenY + 3} L ${cx + 6.5} ${screenY + 11} L ${cx} ${
+                            screenY + 6.5
+                          } L ${cx - 6.5} ${screenY + 11} L ${cx - 5} ${screenY + 3} L ${cx - 11} ${
+                            screenY - 2
+                          } L ${cx - 3} ${screenY - 3} Z`}
+                          fill={Colors.yellow}
+                          stroke="#FFFFFF"
+                          strokeWidth={1.5}
+                        />
+                      </G>
                     ) : null}
 
                     {!ring.switcherUsed ? (
@@ -370,6 +431,18 @@ export const ColorSwitchGame: React.FC = () => {
                   strokeWidth={3}
                   fill="none"
                   opacity={b.ttl / 14}
+                />
+              ))}
+
+              {/* Ball Motion Trail */}
+              {renderState.trailY.map((ty, idx) => (
+                <Circle
+                  key={`tr-${idx}`}
+                  cx={cx}
+                  cy={ty - renderState.cameraY}
+                  r={Math.max(3, BALL_R * ((idx + 1) / (renderState.trailY.length + 2)))}
+                  fill={SWITCH_COLORS[renderState.ballColorIdx]}
+                  opacity={0.25 * ((idx + 1) / renderState.trailY.length)}
                 />
               ))}
 

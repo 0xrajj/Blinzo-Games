@@ -86,7 +86,7 @@ export const BallRushGame: React.FC = () => {
   const graphicsRef = useRef(settings.graphicsQuality);
   graphicsRef.current = settings.graphicsQuality;
   const baseSpeed =
-    selectedDifficulty === 'easy' ? 0.17 : selectedDifficulty === 'hard' ? 0.28 : 0.22;
+    selectedDifficulty === 'easy' ? 0.21 : selectedDifficulty === 'hard' ? 0.34 : 0.27;
   const baseSpeedRef = useRef(baseSpeed);
   baseSpeedRef.current = baseSpeed;
 
@@ -248,9 +248,11 @@ export const BallRushGame: React.FC = () => {
       const renderer = new THREE.WebGLRenderer({
         context: gl,
         canvas: canvasStub,
-        antialias: gq !== 'hd',
+        antialias: gq === 'ultra_hd',
+        powerPreference: 'high-performance',
+        precision: 'mediump',
       });
-      renderer.setPixelRatio(gq === 'hd' ? 0.75 : gq === 'ultra_hd' ? 1.25 : 1);
+      renderer.setPixelRatio(gq === 'hd' ? 0.72 : gq === 'ultra_hd' ? 1.1 : 0.92);
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.setClearColor(0x0f172a, 1);
 
@@ -331,17 +333,17 @@ export const BallRushGame: React.FC = () => {
         pillars.push(pair);
       }
 
-      // High-Detail 3D Ball
+      // Optimized Low-Poly 3D Ball
       const ballGroup = new THREE.Group();
       const ballMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(BALL_R, 36, 28),
+        new THREE.SphereGeometry(BALL_R, 20, 16),
         new THREE.MeshPhongMaterial({
           color: 0xff4757,
           specular: 0xffffff,
-          shininess: 120,
+          shininess: 110,
         })
       );
-      const stripeGeo3D = new THREE.TorusGeometry(BALL_R * 0.99, 0.055, 12, 32);
+      const stripeGeo3D = new THREE.TorusGeometry(BALL_R * 0.99, 0.055, 8, 20);
       const stripeMat3D = new THREE.MeshPhongMaterial({
         color: 0xfacc15,
         specular: 0xffffff,
@@ -377,40 +379,79 @@ export const BallRushGame: React.FC = () => {
       });
       const obsCapMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-      const coinRimGeo = new THREE.TorusGeometry(0.32, 0.055, 10, 24);
+      const coinRimGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 16);
       const coinRimMat = new THREE.MeshPhongMaterial({
         color: 0xfde047,
         emissive: 0x422006,
         specular: 0xffffff,
-        shininess: 140,
+        shininess: 130,
       });
-      const coinFaceGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.065, 24);
+      const coinFaceGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.065, 16);
       const coinFaceMat = new THREE.MeshPhongMaterial({
         color: 0xf59e0b,
         emissive: 0x3b1d04,
         specular: 0xfef08a,
-        shininess: 110,
-      });
-      const coinEmblemGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.095, 6);
-      const coinEmblemMat = new THREE.MeshPhongMaterial({
-        color: 0xfef9c3,
-        emissive: 0x451a03,
-        specular: 0xffffff,
-        shininess: 160,
+        shininess: 100,
       });
 
-      const activeObs: Array<{ group: THREE.Group; w: number; h: number }> = [];
-      const activeCoins: Array<{
+      // Pre-allocated Object Pools (Zero scene.add/remove during gameplay = zero GC lag)
+      type PooledObs = { group: THREE.Group; w: number; h: number; inUse: boolean };
+      type PooledCoin = {
         group: THREE.Group;
         phase: number;
+        baseY: number;
         collected: boolean;
         popTimer: number;
-      }> = [];
+        inUse: boolean;
+      };
+
+      const obsLowPool: PooledObs[] = [];
+      const obsHighPool: PooledObs[] = [];
+      const coinPool: PooledCoin[] = [];
+
+      for (let i = 0; i < 16; i++) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(obsLowGeo, obsMat);
+        body.position.y = 0.95 / 2;
+        const cap = new THREE.Mesh(obsCapGeo, obsCapMat);
+        cap.position.y = 0.95 - 0.05;
+        g.add(body, cap);
+        g.visible = false;
+        scene.add(g);
+        obsLowPool.push({ group: g, w: 1.42, h: 0.95, inUse: false });
+      }
+      for (let i = 0; i < 10; i++) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(obsHighGeo, obsMat);
+        body.position.y = 1.85 / 2;
+        const cap = new THREE.Mesh(obsCapGeo, obsCapMat);
+        cap.position.y = 1.85 - 0.05;
+        g.add(body, cap);
+        g.visible = false;
+        scene.add(g);
+        obsHighPool.push({ group: g, w: 1.42, h: 1.85, inUse: false });
+      }
+      for (let i = 0; i < 14; i++) {
+        const cg = new THREE.Group();
+        const rim = new THREE.Mesh(coinRimGeo, coinRimMat);
+        const face = new THREE.Mesh(coinFaceGeo, coinFaceMat);
+        face.rotation.x = Math.PI / 2;
+        cg.add(rim, face);
+        cg.visible = false;
+        scene.add(cg);
+        coinPool.push({
+          group: cg,
+          phase: 0,
+          baseY: 0.65,
+          collected: false,
+          popTimer: 0,
+          inUse: false,
+        });
+      }
 
       let nextWaveZ = -26;
 
       const spawnWave = (wz: number) => {
-        // Choose 1 or 2 blocked lanes
         const lanes = [0, 1, 2];
         const count = Math.random() < 0.48 ? 2 : 1;
         const chosen: number[] = [];
@@ -421,36 +462,28 @@ export const BallRushGame: React.FC = () => {
 
         chosen.forEach((laneIdx) => {
           const isTall = Math.random() < 0.35;
-          const h = isTall ? 1.85 : 0.95;
-          const g = new THREE.Group();
-          const body = new THREE.Mesh(isTall ? obsHighGeo : obsLowGeo, obsMat);
-          body.position.y = h / 2;
-          const cap = new THREE.Mesh(obsCapGeo, obsCapMat);
-          cap.position.y = h - 0.05;
-          g.add(body, cap);
-          g.position.set(LANE_X[laneIdx], 0, wz);
-          scene.add(g);
-          activeObs.push({ group: g, w: 1.42, h });
+          const pool = isTall ? obsHighPool : obsLowPool;
+          const item = pool.find((p) => !p.inUse);
+          if (item) {
+            item.inUse = true;
+            item.group.position.set(LANE_X[laneIdx], 0, wz);
+            item.group.visible = true;
+          }
         });
 
-        // Spawn a realistic spinning coin in an open lane (or jump arc)
         const openLane = lanes[0] ?? chosen[0];
         const coinY = lanes.length > 0 ? 0.65 : 1.55;
-        const cg = new THREE.Group();
-        const rim = new THREE.Mesh(coinRimGeo, coinRimMat);
-        const face = new THREE.Mesh(coinFaceGeo, coinFaceMat);
-        face.rotation.x = Math.PI / 2;
-        const emblem = new THREE.Mesh(coinEmblemGeo, coinEmblemMat);
-        emblem.rotation.x = Math.PI / 2;
-        cg.add(rim, face, emblem);
-        cg.position.set(LANE_X[openLane], coinY, wz);
-        scene.add(cg);
-        activeCoins.push({
-          group: cg,
-          phase: Math.abs(wz) * 0.3,
-          collected: false,
-          popTimer: 0,
-        });
+        const coin = coinPool.find((c) => !c.inUse);
+        if (coin) {
+          coin.inUse = true;
+          coin.collected = false;
+          coin.popTimer = 0;
+          coin.baseY = coinY;
+          coin.phase = Math.abs(wz) * 0.3;
+          coin.group.scale.set(1, 1, 1);
+          coin.group.position.set(LANE_X[openLane], coinY, wz);
+          coin.group.visible = true;
+        }
       };
 
       for (let i = 0; i < 6; i++) {
@@ -458,32 +491,40 @@ export const BallRushGame: React.FC = () => {
         nextWaveZ -= 18;
       }
 
-      let frameTick = 0;
-      const animate = () => {
-        frameTick += 1;
-        const t = frameTick * 0.016;
+      let lastFrameNow = 0;
+      let elapsed = 0;
+      const allObsPools = [obsLowPool, obsHighPool];
+
+      const animate = (now: number) => {
+        const dt =
+          lastFrameNow === 0
+            ? 1
+            : Math.min(2.0, Math.max(0.4, (now - lastFrameNow) / 16.667));
+        lastFrameNow = now;
+        elapsed += 0.016 * dt;
+        const t = elapsed;
         const s = simRef.current;
 
         if (s.playing) {
-          // Continuous infinite speed scaling!
+          // Faster continuous speed scaling with delta-time
           const dist = Math.abs(s.z);
-          s.speed = Math.min(0.65, baseSpeedRef.current + dist * 0.00038);
-          s.z -= s.speed;
+          s.speed = Math.min(0.78, baseSpeedRef.current + dist * 0.00048);
+          s.z -= s.speed * dt;
 
           const targetX = LANE_X[s.laneIdx];
           const dxLane = targetX - s.x;
-          s.x += dxLane * 0.26;
+          s.x += dxLane * Math.min(1, 0.34 * dt);
           s.steer = Math.abs(dxLane) > 0.05 ? Math.sign(dxLane) : 0;
 
-          s.y += s.vy;
-          s.vy -= 0.016;
+          s.y += s.vy * dt;
+          s.vy -= 0.017 * dt;
           if (s.y <= BALL_R) {
             s.y = BALL_R;
             s.vy = 0;
           }
 
           ballGroup.position.set(s.x, s.y, s.z);
-          ballGroup.rotation.x -= s.speed * 1.8;
+          ballGroup.rotation.x -= s.speed * 1.9 * dt;
           ballGroup.rotation.z = -s.steer * 0.28;
 
           const shadowScale = Math.max(0.35, 1 - (s.y - BALL_R) * 0.35);
@@ -502,74 +543,79 @@ export const BallRushGame: React.FC = () => {
             }
           }
 
-          // Spawn new waves ahead & clean old ones behind
+          // Spawn new waves ahead
           while (nextWaveZ > s.z - 105) {
             spawnWave(nextWaveZ);
-            const spacing = Math.max(13, 19 - (s.speed - 0.22) * 14);
+            const spacing = Math.max(13.5, 19.5 - (s.speed - 0.27) * 12);
             nextWaveZ -= spacing;
           }
 
-          for (let i = activeObs.length - 1; i >= 0; i--) {
-            const om = activeObs[i];
-            if (om.group.position.z > s.z + 10) {
-              scene.remove(om.group);
-              activeObs.splice(i, 1);
-              continue;
+          let crashed = false;
+          for (const pool of allObsPools) {
+            for (const om of pool) {
+              if (!om.inUse) continue;
+              if (om.group.position.z > s.z + 10) {
+                om.inUse = false;
+                om.group.visible = false;
+                continue;
+              }
+              const halfW = om.w / 2 + BALL_R * 0.68;
+              const halfD = 0.42 + BALL_R * 0.68;
+              const inX = Math.abs(s.x - om.group.position.x) < halfW;
+              const inZ = Math.abs(s.z - om.group.position.z) < halfD;
+              const inY = s.y - BALL_R < om.h - 0.08;
+              if (inX && inZ && inY) {
+                s.playing = false;
+                crashed = true;
+                AudioService.playEffect('gameover');
+                const finalScore = s.score + Math.floor(dist);
+                const earnedCoins = Math.max(2, s.coinsCollected * 2 + Math.floor(dist / 60));
+                setScore(finalScore);
+                recordGameResult({
+                  gameId: 'ballRush',
+                  score: finalScore,
+                  coinsEarned: earnedCoins,
+                  won: dist >= 180,
+                });
+                setOverlay({
+                  visible: true,
+                  mode: 'gameover',
+                  coinsEarned: earnedCoins,
+                });
+                break;
+              }
             }
-            const halfW = om.w / 2 + BALL_R * 0.68;
-            const halfD = 0.42 + BALL_R * 0.68;
-            const inX = Math.abs(s.x - om.group.position.x) < halfW;
-            const inZ = Math.abs(s.z - om.group.position.z) < halfD;
-            const inY = s.y - BALL_R < om.h - 0.08;
-            if (inX && inZ && inY) {
-              s.playing = false;
-              AudioService.playEffect('gameover');
-              const finalScore = s.score + Math.floor(dist);
-              const earnedCoins = Math.max(2, s.coinsCollected * 2 + Math.floor(dist / 60));
-              setScore(finalScore);
-              recordGameResult({
-                gameId: 'ballRush',
-                score: finalScore,
-                coinsEarned: earnedCoins,
-                won: dist >= 180,
-              });
-              setOverlay({
-                visible: true,
-                mode: 'gameover',
-                coinsEarned: earnedCoins,
-              });
-              break;
-            }
+            if (crashed) break;
           }
 
-          for (let i = activeCoins.length - 1; i >= 0; i--) {
-            const cm = activeCoins[i];
+          for (const cm of coinPool) {
+            if (!cm.inUse) continue;
             if (cm.group.position.z > s.z + 10) {
-              scene.remove(cm.group);
-              activeCoins.splice(i, 1);
+              cm.inUse = false;
+              cm.group.visible = false;
               continue;
             }
             if (cm.collected) {
               if (cm.popTimer > 0) {
-                cm.popTimer -= 0.14;
-                cm.group.position.y += 0.1;
-                cm.group.rotation.y += 0.38;
+                cm.popTimer -= 0.14 * dt;
+                cm.group.position.y += 0.1 * dt;
+                cm.group.rotation.y += 0.38 * dt;
                 const sc = Math.max(0.01, cm.popTimer);
                 cm.group.scale.set(sc, sc, sc);
                 if (cm.popTimer <= 0.14) {
                   cm.group.visible = false;
+                  cm.inUse = false;
                   cm.popTimer = 0;
                 }
               }
               continue;
             }
-            cm.group.rotation.y += 0.07;
-            cm.group.position.y =
-              (cm.group.position.y > 1.2 ? 1.55 : 0.65) + Math.sin(t * 3.8 + cm.phase) * 0.07;
+            cm.group.rotation.y += 0.07 * dt;
+            cm.group.position.y = cm.baseY + Math.sin(t * 3.8 + cm.phase) * 0.07;
             const dx = s.x - cm.group.position.x;
             const dz = s.z - cm.group.position.z;
             const dy = s.y - cm.group.position.y;
-            if (dx * dx + dz * dz + dy * dy < 0.92) {
+            if (dx * dx + dz * dz + dy * dy < 0.96) {
               cm.collected = true;
               cm.popTimer = 1;
               s.coinsCollected += 1;
@@ -580,7 +626,7 @@ export const BallRushGame: React.FC = () => {
           }
 
           const distInt = Math.floor(dist);
-          const spdTenth = Math.round((s.speed / 0.22) * 10) / 10;
+          const spdTenth = Math.round((s.speed / 0.27) * 10) / 10;
           const totalScore = s.score + distInt;
           if (distInt !== s.lastDistUi) {
             s.lastDistUi = distInt;
@@ -838,7 +884,7 @@ const styles = StyleSheet.create({
   },
   glWrap: {
     flex: 1,
-    marginHorizontal: Spacing.md,
+    marginHorizontal: Spacing.xs,
     borderRadius: Radii.xl,
     overflow: 'hidden',
     borderWidth: 2.5,

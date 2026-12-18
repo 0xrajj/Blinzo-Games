@@ -1,66 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GestureResponderEvent, LayoutChangeEvent, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  GestureResponderEvent,
+  LayoutChangeEvent,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import Svg, {
-  Defs,
-  Line,
-  LinearGradient as SvgLinearGradient,
-  Rect,
-  Stop,
-} from 'react-native-svg';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Spacing, Typography } from '@/theme';
+import { Colors, Radii, Typography } from '@/theme';
+import {
+  BounceMark,
+  BounceRipple,
+  RealisticTennisBall,
+  RealisticTennisCourt,
+  TennisNet,
+  TennisRacket,
+} from './TennisVisuals';
 
-const PADDLE_W = 94;
-const PADDLE_H = 16;
-const BALL_R = 11;
+const PADDLE_W = 92;
+const PADDLE_H = 18;
+const BALL_R = 12;
 const WIN_SCORE = 7;
-
-const StaticTennisCourt = React.memo<{ w: number; h: number }>(({ w, h }) => (
-  <Svg width={w} height={h} style={StyleSheet.absoluteFill}>
-    <Defs>
-      <SvgLinearGradient id="courtGrad" x1="0" y1="0" x2="0" y2="1">
-        <Stop offset="0%" stopColor="#065F46" />
-        <Stop offset="50%" stopColor="#047857" />
-        <Stop offset="100%" stopColor="#065F46" />
-      </SvgLinearGradient>
-    </Defs>
-    <Rect x={0} y={0} width={w} height={h} fill="url(#courtGrad)" />
-    <Rect
-      x={10}
-      y={10}
-      width={Math.max(10, w - 20)}
-      height={Math.max(10, h - 20)}
-      fill="none"
-      stroke="rgba(255,255,255,0.6)"
-      strokeWidth={3}
-    />
-    <Line
-      x1={10}
-      y1={h / 2}
-      x2={w - 10}
-      y2={h / 2}
-      stroke="#FFFFFF"
-      strokeWidth={4}
-      strokeDasharray="10 6"
-    />
-    <Line
-      x1={w / 2}
-      y1={h * 0.22}
-      x2={w / 2}
-      y2={h * 0.78}
-      stroke="rgba(255,255,255,0.35)"
-      strokeWidth={2}
-    />
-  </Svg>
-));
+const GRAVITY = 0.21;
 
 export const Tennis2PGame: React.FC = () => {
   const router = useRouter();
@@ -72,6 +42,8 @@ export const Tennis2PGame: React.FC = () => {
 
   const [p1Score, setP1Score] = useState(0);
   const [p2Score, setP2Score] = useState(0);
+  const [callout, setCallout] = useState<string | null>(null);
+  const [bounces, setBounces] = useState<BounceMark[]>([]);
   const [showConfetti, setShowConfetti] = useState(false);
 
   const p1XVal = useSharedValue(180 - PADDLE_W / 2);
@@ -79,15 +51,32 @@ export const Tennis2PGame: React.FC = () => {
   const p2XVal = useSharedValue(180 - PADDLE_W / 2);
   const bxVal = useSharedValue(180 - BALL_R);
   const byVal = useSharedValue(260 - BALL_R);
+  const bScaleVal = useSharedValue(1);
+  const sxVal = useSharedValue(180 - BALL_R);
+  const syVal = useSharedValue(260 - BALL_R);
+  const sScaleVal = useSharedValue(1);
+  const sOpacityVal = useSharedValue(0.35);
 
   const p1Style = useAnimatedStyle(() => ({
     transform: [{ translateX: p1XVal.value }, { translateY: p1YVal.value }],
   }));
   const p2Style = useAnimatedStyle(() => ({
-    transform: [{ translateX: p2XVal.value }, { translateY: 38 - PADDLE_H / 2 }],
+    transform: [{ translateX: p2XVal.value }, { translateY: 22 }],
   }));
   const ballStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: bxVal.value }, { translateY: byVal.value }],
+    transform: [
+      { translateX: bxVal.value },
+      { translateY: byVal.value },
+      { scale: bScaleVal.value },
+    ],
+  }));
+  const shadowStyle = useAnimatedStyle(() => ({
+    opacity: sOpacityVal.value,
+    transform: [
+      { translateX: sxVal.value },
+      { translateY: syVal.value },
+      { scale: sScaleVal.value },
+    ],
   }));
 
   const [overlay, setOverlay] = useState<{
@@ -104,8 +93,13 @@ export const Tennis2PGame: React.FC = () => {
     p2X: 180,
     bx: 180,
     by: 260,
-    vx: 3.4,
-    vy: 5.2,
+    bz: 28,
+    vx: 2.6,
+    vy: 5.4,
+    vz: 3.4,
+    bouncesOnSide: 0,
+    lastSide: 'bottom' as 'top' | 'bottom',
+    servePauseUntil: 0,
     p1Score: 0,
     p2Score: 0,
     lastTime: 0,
@@ -113,6 +107,21 @@ export const Tennis2PGame: React.FC = () => {
 
   const keysRef = useRef<Record<string, boolean>>({});
   const rafRef = useRef<number | null>(null);
+  const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showCallout = useCallback((msg: string) => {
+    setCallout(msg);
+    if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+    calloutTimerRef.current = setTimeout(() => setCallout(null), 1100);
+  }, []);
+
+  const addBounceMark = useCallback((x: number, y: number) => {
+    const id = Date.now() + Math.random();
+    setBounces((prev) => [...prev.slice(-3), { id, x, y }]);
+    setTimeout(() => {
+      setBounces((prev) => prev.filter((b) => b.id !== id));
+    }, 380);
+  }, []);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -121,7 +130,12 @@ export const Tennis2PGame: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => () => stopLoop(), [stopLoop]);
+  useEffect(() => {
+    return () => {
+      stopLoop();
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+    };
+  }, [stopLoop]);
 
   const handleBackgroundPause = useCallback(() => {
     if (simRef.current.playing) {
@@ -136,21 +150,34 @@ export const Tennis2PGame: React.FC = () => {
     const s = simRef.current;
     s.bx = w / 2;
     s.by = h / 2;
-    const angle = (Math.random() - 0.5) * 0.9;
-    const spd = 5.6;
+    s.bz = 36;
+    const angle = (Math.random() - 0.5) * 0.72;
+    const spd = 5.4;
     s.vx = Math.sin(angle) * spd;
     s.vy = (towardsPlayer === 1 ? 1 : -1) * Math.cos(angle) * spd;
+    s.vz = 3.2;
+    s.bouncesOnSide = 0;
+    s.lastSide = towardsPlayer === 1 ? 'bottom' : 'top';
+    s.servePauseUntil = Date.now() + 450;
   }, []);
 
   const syncNodes = useCallback(() => {
     const s = simRef.current;
     const { h } = sizeRef.current;
     p1XVal.value = s.p1X - PADDLE_W / 2;
-    p1YVal.value = h - 38 - PADDLE_H / 2;
+    p1YVal.value = h - 54;
     p2XVal.value = s.p2X - PADDLE_W / 2;
+
+    const visualY = s.by - s.bz * 0.68;
     bxVal.value = s.bx - BALL_R;
-    byVal.value = s.by - BALL_R;
-  }, [bxVal, byVal, p1XVal, p1YVal, p2XVal]);
+    byVal.value = visualY - BALL_R;
+    bScaleVal.value = 1 + Math.min(0.42, s.bz * 0.0065);
+
+    sxVal.value = s.bx - BALL_R;
+    syVal.value = s.by - BALL_R * 0.4;
+    sScaleVal.value = Math.max(0.48, 1 - s.bz * 0.007);
+    sOpacityVal.value = Math.max(0.14, 0.38 - s.bz * 0.003);
+  }, [bScaleVal, bxVal, byVal, p1XVal, p1YVal, p2XVal, sOpacityVal, sScaleVal, sxVal, syVal]);
 
   const resetMatch = useCallback(
     (showIntro = false) => {
@@ -161,14 +188,21 @@ export const Tennis2PGame: React.FC = () => {
         p2X: w / 2,
         bx: w / 2,
         by: h / 2,
-        vx: 3.2,
+        bz: 36,
+        vx: 2.4,
         vy: 5.2,
+        vz: 3.2,
+        bouncesOnSide: 0,
+        lastSide: 'bottom',
+        servePauseUntil: showIntro ? 0 : Date.now() + 350,
         p1Score: 0,
         p2Score: 0,
         lastTime: 0,
       };
       setP1Score(0);
       setP2Score(0);
+      setCallout(null);
+      setBounces([]);
       setShowConfetti(false);
       setOverlay({ visible: showIntro, mode: 'intro' });
       requestAnimationFrame(syncNodes);
@@ -192,12 +226,61 @@ export const Tennis2PGame: React.FC = () => {
     };
   }, []);
 
+  const awardPoint = useCallback(
+    (winner: 1 | 2, reason: string) => {
+      const s = simRef.current;
+      showCallout(reason);
+
+      if (winner === 2) {
+        s.p2Score += 1;
+        setP2Score(s.p2Score);
+        AudioService.playEffect('coin');
+        if (s.p2Score >= WIN_SCORE) {
+          s.playing = false;
+          setShowConfetti(true);
+          AudioService.playEffect('victory');
+          recordGameResult({ gameId: 'tennis2p', score: 150, coinsEarned: 30, won: true });
+          setOverlay({
+            visible: true,
+            mode: 'victory',
+            title: isBotMode ? 'Bot Wins!' : 'Player 2 (Top) Wins!',
+            subtitle: `Final Score: ${s.p2Score} – ${s.p1Score}`,
+            coinsEarned: 30,
+          });
+          return;
+        }
+        serveBall(1);
+      } else {
+        s.p1Score += 1;
+        setP1Score(s.p1Score);
+        AudioService.playEffect('coin');
+        if (s.p1Score >= WIN_SCORE) {
+          s.playing = false;
+          setShowConfetti(true);
+          AudioService.playEffect('victory');
+          recordGameResult({ gameId: 'tennis2p', score: 150, coinsEarned: 30, won: true });
+          setOverlay({
+            visible: true,
+            mode: 'victory',
+            title: 'Player 1 (Bottom) Wins!',
+            subtitle: `Final Score: ${s.p1Score} – ${s.p2Score}`,
+            coinsEarned: 30,
+          });
+          return;
+        }
+        serveBall(2);
+      }
+    },
+    [isBotMode, recordGameResult, serveBall, showCallout]
+  );
+
   useEffect(() => {
     const tick = (now: number) => {
       const s = simRef.current;
       const { w, h } = sizeRef.current;
-      const p1Y = h - 38;
-      const p2Y = 38;
+      const p1Y = h - 40;
+      const p2Y = 40;
+      const netY = h / 2;
 
       if (s.playing) {
         if (s.lastTime === 0) s.lastTime = now;
@@ -205,103 +288,108 @@ export const Tennis2PGame: React.FC = () => {
         s.lastTime = now;
         const step = dt * 60;
 
-        if (keysRef.current['a']) s.p1X -= 7 * step;
-        if (keysRef.current['d']) s.p1X += 7 * step;
+        if (keysRef.current['a']) s.p1X -= 7.2 * step;
+        if (keysRef.current['d']) s.p1X += 7.2 * step;
         if (isBotMode) {
-          const botMax = (selectedDifficulty === 'easy' ? 3.2 : selectedDifficulty === 'hard' ? 7.6 : 5.2) * step;
+          const botMax =
+            (selectedDifficulty === 'easy' ? 3.4 : selectedDifficulty === 'hard' ? 7.8 : 5.4) * step;
           const diff = s.bx - s.p2X;
-          s.p2X += Math.max(-botMax, Math.min(botMax, diff * 0.14 * step));
+          s.p2X += Math.max(-botMax, Math.min(botMax, diff * 0.15 * step));
         } else {
-          if (keysRef.current['arrowleft']) s.p2X -= 7 * step;
-          if (keysRef.current['arrowright']) s.p2X += 7 * step;
+          if (keysRef.current['arrowleft']) s.p2X -= 7.2 * step;
+          if (keysRef.current['arrowright']) s.p2X += 7.2 * step;
         }
 
-        s.p1X = Math.max(PADDLE_W / 2 + 8, Math.min(w - PADDLE_W / 2 - 8, s.p1X));
-        s.p2X = Math.max(PADDLE_W / 2 + 8, Math.min(w - PADDLE_W / 2 - 8, s.p2X));
+        s.p1X = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, s.p1X));
+        s.p2X = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, s.p2X));
 
-        s.bx += s.vx * step;
-        s.by += s.vy * step;
+        if (Date.now() >= s.servePauseUntil) {
+          s.bx += s.vx * step;
+          s.by += s.vy * step;
+          s.vz -= GRAVITY * step;
+          s.bz += s.vz * step;
 
-        if (s.bx - BALL_R <= 6) {
-          s.bx = 6 + BALL_R;
-          s.vx = Math.abs(s.vx);
-          AudioService.playEffect('tap');
-        } else if (s.bx + BALL_R >= w - 6) {
-          s.bx = w - 6 - BALL_R;
-          s.vx = -Math.abs(s.vx);
-          AudioService.playEffect('tap');
-        }
-
-        // Bottom paddle (Player 1)
-        if (
-          s.vy > 0 &&
-          s.by + BALL_R >= p1Y - PADDLE_H / 2 &&
-          s.by - BALL_R <= p1Y + PADDLE_H / 2 &&
-          Math.abs(s.bx - s.p1X) <= PADDLE_W / 2 + BALL_R * 0.6
-        ) {
-          const hitOffset = (s.bx - s.p1X) / (PADDLE_W / 2);
-          const speed = Math.min(10.5, Math.hypot(s.vx, s.vy) * 1.04);
-          const angle = hitOffset * 1.05;
-          s.vx = Math.sin(angle) * speed;
-          s.vy = -Math.cos(angle) * speed;
-          s.by = p1Y - PADDLE_H / 2 - BALL_R - 1;
-          AudioService.playEffect('pop');
-        }
-
-        // Top paddle (Player 2)
-        if (
-          s.vy < 0 &&
-          s.by - BALL_R <= p2Y + PADDLE_H / 2 &&
-          s.by + BALL_R >= p2Y - PADDLE_H / 2 &&
-          Math.abs(s.bx - s.p2X) <= PADDLE_W / 2 + BALL_R * 0.6
-        ) {
-          const hitOffset = (s.bx - s.p2X) / (PADDLE_W / 2);
-          const speed = Math.min(10.5, Math.hypot(s.vx, s.vy) * 1.04);
-          const angle = hitOffset * 1.05;
-          s.vx = Math.sin(angle) * speed;
-          s.vy = Math.cos(angle) * speed;
-          s.by = p2Y + PADDLE_H / 2 + BALL_R + 1;
-          AudioService.playEffect('pop');
-        }
-
-        // Scoring
-        if (s.by > h + 16) {
-          s.p2Score += 1;
-          setP2Score(s.p2Score);
-          AudioService.playEffect('coin');
-          if (s.p2Score >= WIN_SCORE) {
-            s.playing = false;
-            setShowConfetti(true);
-            AudioService.playEffect('victory');
-            recordGameResult({ gameId: 'tennis2p', score: 150, coinsEarned: 30, won: true });
-            setOverlay({
-              visible: true,
-              mode: 'victory',
-              title: 'Player 2 (Top) Wins!',
-              subtitle: `Final Score: ${s.p2Score} – ${s.p1Score}`,
-              coinsEarned: 30,
-            });
-          } else {
-            serveBall(1);
+          // Track which half the ball is on; reset bounce count when crossing the net
+          const currentSide: 'top' | 'bottom' = s.by < netY ? 'top' : 'bottom';
+          if (currentSide !== s.lastSide) {
+            s.lastSide = currentSide;
+            s.bouncesOnSide = 0;
           }
-        } else if (s.by < -16) {
-          s.p1Score += 1;
-          setP1Score(s.p1Score);
-          AudioService.playEffect('coin');
-          if (s.p1Score >= WIN_SCORE) {
-            s.playing = false;
-            setShowConfetti(true);
-            AudioService.playEffect('victory');
-            recordGameResult({ gameId: 'tennis2p', score: 150, coinsEarned: 30, won: true });
-            setOverlay({
-              visible: true,
-              mode: 'victory',
-              title: 'Player 1 (Bottom) Wins!',
-              subtitle: `Final Score: ${s.p1Score} – ${s.p2Score}`,
-              coinsEarned: 30,
-            });
-          } else {
-            serveBall(2);
+
+          // Court Bounce / Tip Detection (1 bounce allowed per side; 2nd bounce = FOUL!)
+          if (s.bz <= 0) {
+            s.bz = 0;
+            s.bouncesOnSide += 1;
+            addBounceMark(s.bx, s.by);
+
+            if (s.bouncesOnSide >= 2) {
+              // Double-bounce foul!
+              AudioService.playEffect('gameover');
+              const pointWinner: 1 | 2 = currentSide === 'bottom' ? 2 : 1;
+              awardPoint(pointWinner, 'DOUBLE BOUNCE! FOUL!');
+              syncNodes();
+              rafRef.current = requestAnimationFrame(tick);
+              return;
+            }
+
+            s.vz = Math.max(3.6, Math.abs(s.vz) * 0.72);
+            AudioService.playEffect('tap');
+          }
+
+          // Sideline bounce
+          if (s.bx - BALL_R <= 14) {
+            s.bx = 14 + BALL_R;
+            s.vx = Math.abs(s.vx);
+            AudioService.playEffect('tap');
+          } else if (s.bx + BALL_R >= w - 14) {
+            s.bx = w - 14 - BALL_R;
+            s.vx = -Math.abs(s.vx);
+            AudioService.playEffect('tap');
+          }
+
+          // Bottom Racket (Player 1)
+          if (
+            s.vy > 0 &&
+            s.by + BALL_R >= p1Y - PADDLE_H / 2 &&
+            s.by - BALL_R <= p1Y + PADDLE_H / 2 &&
+            Math.abs(s.bx - s.p1X) <= PADDLE_W / 2 + BALL_R * 0.65
+          ) {
+            const hitOffset = (s.bx - s.p1X) / (PADDLE_W / 2);
+            const speed = Math.min(9.6, Math.max(5.8, Math.hypot(s.vx, s.vy) * 1.03));
+            const angle = hitOffset * 0.95;
+            s.vx = Math.sin(angle) * speed;
+            s.vy = -Math.cos(angle) * speed;
+            s.vz = 5.4;
+            s.bz = Math.max(s.bz, 6);
+            s.bouncesOnSide = 0;
+            s.by = p1Y - PADDLE_H / 2 - BALL_R - 1;
+            AudioService.playEffect('pop');
+          }
+
+          // Top Racket (Player 2)
+          if (
+            s.vy < 0 &&
+            s.by - BALL_R <= p2Y + PADDLE_H / 2 &&
+            s.by + BALL_R >= p2Y - PADDLE_H / 2 &&
+            Math.abs(s.bx - s.p2X) <= PADDLE_W / 2 + BALL_R * 0.65
+          ) {
+            const hitOffset = (s.bx - s.p2X) / (PADDLE_W / 2);
+            const speed = Math.min(9.6, Math.max(5.8, Math.hypot(s.vx, s.vy) * 1.03));
+            const angle = hitOffset * 0.95;
+            s.vx = Math.sin(angle) * speed;
+            s.vy = Math.cos(angle) * speed;
+            s.vz = 5.4;
+            s.bz = Math.max(s.bz, 6);
+            s.bouncesOnSide = 0;
+            s.by = p2Y + PADDLE_H / 2 + BALL_R + 1;
+            AudioService.playEffect('pop');
+          }
+
+          // Past baseline
+          if (s.by > h + 16) {
+            awardPoint(2, 'OUT! POINT P2');
+          } else if (s.by < -16) {
+            awardPoint(1, 'OUT! POINT P1');
           }
         }
 
@@ -315,7 +403,7 @@ export const Tennis2PGame: React.FC = () => {
 
     rafRef.current = requestAnimationFrame(tick);
     return stopLoop;
-  }, [recordGameResult, serveBall, stopLoop, syncNodes]);
+  }, [addBounceMark, awardPoint, isBotMode, selectedDifficulty, stopLoop, syncNodes]);
 
   const handleTouch = (e: GestureResponderEvent) => {
     if (!simRef.current.playing) return;
@@ -325,7 +413,7 @@ export const Tennis2PGame: React.FC = () => {
       : [e.nativeEvent];
 
     for (const t of touches) {
-      const tx = Math.max(PADDLE_W / 2 + 8, Math.min(w - PADDLE_W / 2 - 8, t.locationX));
+      const tx = Math.max(PADDLE_W / 2 + 12, Math.min(w - PADDLE_W / 2 - 12, t.locationX));
       if (isBotMode || t.locationY >= h / 2) {
         simRef.current.p1X = tx;
       } else {
@@ -350,7 +438,7 @@ export const Tennis2PGame: React.FC = () => {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#065F46' }}>
+    <View style={{ flex: 1, backgroundColor: '#0F172A' }}>
       <SafeAreaView style={styles.safeArea}>
         <GameHUD
           title="Tennis 2P"
@@ -373,12 +461,12 @@ export const Tennis2PGame: React.FC = () => {
           onResponderMove={handleTouch}
           {...(Platform.OS === 'web'
             ? ({
-                onPointerMove: (e: { nativeEvent: { offsetX: number; offsetY: number }; buttons?: number }) => {
+                onPointerMove: (e: { nativeEvent: { offsetX: number; offsetY: number } }) => {
                   if (!simRef.current.playing) return;
                   const { w, h } = sizeRef.current;
                   const tx = Math.max(
-                    PADDLE_W / 2 + 8,
-                    Math.min(w - PADDLE_W / 2 - 8, e.nativeEvent.offsetX)
+                    PADDLE_W / 2 + 12,
+                    Math.min(w - PADDLE_W / 2 - 12, e.nativeEvent.offsetX)
                   );
                   if (isBotMode || e.nativeEvent.offsetY >= h / 2) {
                     simRef.current.p1X = tx;
@@ -391,40 +479,72 @@ export const Tennis2PGame: React.FC = () => {
         >
           <ConfettiBurst active={showConfetti} />
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <StaticTennisCourt w={size.w} h={size.h} />
+            <RealisticTennisCourt w={size.w} h={size.h} />
+
+            {/* Bounce Ripples */}
+            {bounces.map((b) => (
+              <BounceRipple key={b.id} mark={b} />
+            ))}
+
+            {/* Real Center Net */}
+            <TennisNet w={size.w} h={size.h} />
 
             {/* P2 Top Racket */}
-            <Animated.View
-              style={[styles.paddle, { backgroundColor: Colors.coral }, p2Style]}
-            />
-
-            {/* P1 Bottom Racket */}
-            <Animated.View
-              style={[styles.paddle, { backgroundColor: Colors.electricBlue }, p1Style]}
-            />
-
-            {/* 3D Glossy Tennis Ball */}
-            <Animated.View style={[styles.tennisBall, ballStyle]}>
-              <View style={styles.ballGlint} />
+            <Animated.View style={[styles.racketWrap, p2Style]}>
+              <TennisRacket
+                width={PADDLE_W}
+                height={PADDLE_H}
+                color="#E11D48"
+                accent="#FB7185"
+                isTop
+              />
             </Animated.View>
 
+            {/* P1 Bottom Racket */}
+            <Animated.View style={[styles.racketWrap, p1Style]}>
+              <TennisRacket
+                width={PADDLE_W}
+                height={PADDLE_H}
+                color="#2563EB"
+                accent="#38BDF8"
+              />
+            </Animated.View>
+
+            {/* Ball Ground Shadow */}
+            <Animated.View style={[styles.ballShadow, shadowStyle]} />
+
+            {/* 3D Optic-Yellow Tennis Ball */}
+            <Animated.View style={[styles.ballWrap, ballStyle]}>
+              <RealisticTennisBall radius={BALL_R} />
+            </Animated.View>
+
+            {/* Score Tags */}
             <View style={[styles.scoreTag, styles.scoreTop]}>
-              <Text style={styles.scoreTagText}>P2: {p2Score}</Text>
+              <Text style={styles.scoreTagText}>
+                {isBotMode ? 'BOT' : 'P2'}: {p2Score}
+              </Text>
             </View>
             <View style={[styles.scoreTag, styles.scoreBottom]}>
               <Text style={styles.scoreTagText}>P1: {p1Score}</Text>
             </View>
+
+            {/* Foul / Point Callout */}
+            {callout ? (
+              <View style={styles.calloutBanner}>
+                <Text style={styles.calloutText}>{callout}</Text>
+              </View>
+            ) : null}
           </View>
         </View>
 
         <GameOverlayModal
           visible={overlay.visible}
           mode={overlay.mode}
-          title={overlay.title ?? (overlay.mode === 'intro' ? 'Tennis 2P Court' : 'Match Paused')}
+          title={overlay.title ?? (overlay.mode === 'intro' ? 'Grand Slam Tennis' : 'Match Paused')}
           subtitle={
             overlay.subtitle ??
             (overlay.mode === 'intro'
-              ? 'Full-screen 2-Player rally! Top player slides the top half, bottom player slides the bottom half (Web: A/D & Left/Right arrows). First to 7 wins!'
+              ? 'Real tennis rules! The ball can bounce ONLY ONCE per side — if it bounces twice on your side, it’s a Double Bounce Foul! First to 7 wins.'
               : 'Ready to resume the rally?')
           }
           coinsEarned={overlay.coinsEarned}
@@ -460,55 +580,59 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
   },
-  paddle: {
+  racketWrap: {
     position: 'absolute',
     top: 0,
     left: 0,
-    width: PADDLE_W,
-    height: PADDLE_H,
-    borderRadius: 8,
-    borderWidth: 2.5,
-    borderColor: '#FFFFFF',
-    elevation: 4,
   },
-  tennisBall: {
+  ballShadow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: BALL_R * 2,
+    height: BALL_R * 0.9,
+    borderRadius: BALL_R,
+    backgroundColor: '#000000',
+  },
+  ballWrap: {
     position: 'absolute',
     top: 0,
     left: 0,
     width: BALL_R * 2,
     height: BALL_R * 2,
-    borderRadius: BALL_R,
-    backgroundColor: '#EAB308',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 3, height: 5 },
-    shadowOpacity: 0.32,
-    shadowRadius: 3,
-    elevation: 5,
-  },
-  ballGlint: {
-    position: 'absolute',
-    top: 3,
-    left: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FEF9C3',
   },
   scoreTag: {
     position: 'absolute',
-    right: 18,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    right: 20,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
     paddingHorizontal: 12,
     paddingVertical: 5,
-    borderRadius: 999,
+    borderRadius: Radii.pill,
   },
-  scoreTop: { top: 18 },
-  scoreBottom: { bottom: 18 },
+  scoreTop: { top: 22 },
+  scoreBottom: { bottom: 22 },
   scoreTagText: {
     ...Typography.badge,
     color: '#FFFFFF',
     fontSize: 12,
+  },
+  calloutBanner: {
+    position: 'absolute',
+    top: '44%',
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    borderWidth: 2,
+    borderColor: '#FACC15',
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+  },
+  calloutText: {
+    ...Typography.badge,
+    color: '#FDE047',
+    fontSize: 14,
+    letterSpacing: 0.8,
   },
 });

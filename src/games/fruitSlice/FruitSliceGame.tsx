@@ -13,8 +13,9 @@ import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
-const STAGE_W = Math.min(Dimensions.get('window').width - 28, 360);
-const STAGE_H = 445;
+const { width: WIN_W, height: WIN_H } = Dimensions.get('window');
+const STAGE_W = Math.min(WIN_W - 20, 400);
+const STAGE_H = Math.max(440, WIN_H - 210);
 
 const FRUIT_TYPES = [
   { name: 'Watermelon', emoji: '🍉', r: 28, splash: '#FF5A5F' },

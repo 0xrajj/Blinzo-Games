@@ -7,7 +7,8 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import Svg, { Circle, Line } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle, Defs, Line, LinearGradient as SvgGrad, Stop } from 'react-native-svg';
 import { UniverseBackground } from '@/components';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
@@ -78,10 +79,20 @@ const AnimatedMark: React.FC<{ mark: CellVal; size: number }> = ({ mark, size })
   }));
 
   if (!mark) return null;
-  const iconSize = Math.round(size * 0.54);
+  const iconSize = Math.round(size * 0.56);
   return (
     <Animated.View style={style}>
       <Svg width={iconSize} height={iconSize} viewBox="0 0 48 48">
+        <Defs>
+          <SvgGrad id="xGrad" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#38BDF8" />
+            <Stop offset="100%" stopColor="#2563EB" />
+          </SvgGrad>
+          <SvgGrad id="oGrad" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0%" stopColor="#FB7185" />
+            <Stop offset="100%" stopColor="#E11D48" />
+          </SvgGrad>
+        </Defs>
         {mark === 'X' ? (
           <>
             <Line
@@ -89,7 +100,25 @@ const AnimatedMark: React.FC<{ mark: CellVal; size: number }> = ({ mark, size })
               y1="10"
               x2="38"
               y2="38"
-              stroke={Colors.electricBlue}
+              stroke="rgba(37, 99, 235, 0.22)"
+              strokeWidth="12"
+              strokeLinecap="round"
+            />
+            <Line
+              x1="38"
+              y1="10"
+              x2="10"
+              y2="38"
+              stroke="rgba(37, 99, 235, 0.22)"
+              strokeWidth="12"
+              strokeLinecap="round"
+            />
+            <Line
+              x1="10"
+              y1="10"
+              x2="38"
+              y2="38"
+              stroke="url(#xGrad)"
               strokeWidth="7.5"
               strokeLinecap="round"
             />
@@ -98,20 +127,30 @@ const AnimatedMark: React.FC<{ mark: CellVal; size: number }> = ({ mark, size })
               y1="10"
               x2="10"
               y2="38"
-              stroke={Colors.electricBlue}
+              stroke="url(#xGrad)"
               strokeWidth="7.5"
               strokeLinecap="round"
             />
           </>
         ) : (
-          <Circle
-            cx="24"
-            cy="24"
-            r="14.5"
-            fill="none"
-            stroke={Colors.coral}
-            strokeWidth="7.5"
-          />
+          <>
+            <Circle
+              cx="24"
+              cy="24"
+              r="14.5"
+              fill="none"
+              stroke="rgba(225, 29, 72, 0.22)"
+              strokeWidth="12"
+            />
+            <Circle
+              cx="24"
+              cy="24"
+              r="14.5"
+              fill="none"
+              stroke="url(#oGrad)"
+              strokeWidth="7.5"
+            />
+          </>
         )}
       </Svg>
     </Animated.View>
@@ -317,7 +356,10 @@ export const TicTacToeGame: React.FC = () => {
 
         <View style={styles.center}>
           <ConfettiBurst active={showConfetti} />
-          <View style={[styles.board, { width: boardSize }, Shadows.floating]}>
+          <LinearGradient
+            colors={['#FFFFFF', '#F8FAFC']}
+            style={[styles.board, { width: boardSize }, Shadows.floating]}
+          >
             {[0, 1, 2].map((row) => (
               <View key={row} style={styles.boardRow}>
                 {[0, 1, 2].map((col) => {
@@ -331,6 +373,8 @@ export const TicTacToeGame: React.FC = () => {
                       style={({ pressed }) => [
                         styles.cell,
                         { width: cellSize, height: cellSize },
+                        val === 'X' && !isWin ? styles.cellX : null,
+                        val === 'O' && !isWin ? styles.cellO : null,
                         isWin ? styles.winCell : null,
                         pressed && val === null ? styles.cellPressed : null,
                       ]}
@@ -341,7 +385,7 @@ export const TicTacToeGame: React.FC = () => {
                 })}
               </View>
             ))}
-          </View>
+          </LinearGradient>
 
           <View style={styles.statusPill}>
             <Text style={styles.statusText}>
@@ -511,18 +555,27 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     backgroundColor: '#F1F5F9',
     borderWidth: 1.5,
+    borderBottomWidth: 3.5,
     borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  cellX: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  cellO: {
+    backgroundColor: '#FFF1F2',
+    borderColor: '#FDA4AF',
+  },
   cellPressed: {
     backgroundColor: '#E2E8F0',
-    transform: [{ scale: 0.96 }],
+    transform: [{ scale: 0.95 }],
   },
   winCell: {
     backgroundColor: '#FEF08A',
     borderColor: Colors.orange,
-    borderWidth: 2,
+    borderWidth: 2.5,
   },
   statusPill: {
     backgroundColor: Colors.surface,
