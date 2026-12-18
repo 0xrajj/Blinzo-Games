@@ -2,7 +2,18 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle, Line, Polyline } from 'react-native-svg';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Line,
+  Polygon,
+  Polyline,
+  RadialGradient,
+  Rect,
+  Stop,
+} from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { UniverseBackground } from '@/components';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
@@ -117,7 +128,8 @@ function reflect(dir: Dir, mirror: MirrorKind): Dir {
   return 'left';
 }
 
-const BOARD_W = Math.min(Dimensions.get('window').width - 36, 340);
+const { width: WIN_W } = Dimensions.get('window');
+const BOARD_W = Math.min(WIN_W - 28, 370);
 
 export const LaserBounceGame: React.FC = () => {
   const router = useRouter();
@@ -128,6 +140,7 @@ export const LaserBounceGame: React.FC = () => {
   const level = LASER_LEVELS[levelIdx] ?? LASER_LEVELS[0];
 
   const [mirrors, setMirrors] = useState<MirrorCell[]>(level.mirrors);
+  const [moves, setMoves] = useState(0);
   const [score, setScore] = useState(0);
   const [showConfetti, setShowConfetti] = useState(false);
   const [overlay, setOverlay] = useState<{
@@ -142,6 +155,7 @@ export const LaserBounceGame: React.FC = () => {
     const lvl = LASER_LEVELS[idx] ?? LASER_LEVELS[0];
     setLevelIdx(idx);
     setMirrors(lvl.mirrors.map((m) => ({ ...m })));
+    setMoves(0);
     setShowConfetti(false);
     setOverlay({ visible: showIntro, mode: 'intro' });
   }, []);
@@ -201,6 +215,7 @@ export const LaserBounceGame: React.FC = () => {
     }
 
     return {
+      points,
       pointsStr: points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
       hitTarget,
     };
@@ -212,6 +227,7 @@ export const LaserBounceGame: React.FC = () => {
     if (idx === -1) return;
 
     AudioService.playEffect('tap');
+    setMoves((mv) => mv + 1);
     const nextMirrors = mirrors.map((m, i) =>
       i === idx ? { ...m, kind: (m.kind === '/' ? '\\' : '/') as MirrorKind } : m
     );
@@ -276,15 +292,71 @@ export const LaserBounceGame: React.FC = () => {
           onRestart={() => loadLevel(levelIdx, false)}
         />
 
+        {/* Level Selector & Moves Telemetry */}
+        <View style={styles.topBar}>
+          <View style={styles.levelPills}>
+            {LASER_LEVELS.map((lvl, idx) => {
+              const isLocked = idx + 1 > unlocked;
+              const isCurrent = idx === levelIdx;
+              return (
+                <Pressable
+                  key={lvl.id}
+                  disabled={isLocked}
+                  onPress={() => {
+                    AudioService.playEffect('select');
+                    loadLevel(idx, false);
+                  }}
+                  style={[
+                    styles.lvlPill,
+                    isCurrent && styles.lvlPillActive,
+                    isLocked && styles.lvlPillLocked,
+                  ]}
+                >
+                  {isLocked ? (
+                    <Ionicons name="lock-closed" size={11} color={Colors.textMuted} />
+                  ) : (
+                    <Text style={[styles.lvlPillText, isCurrent && { color: '#FFFFFF' }]}>
+                      {lvl.id}
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={styles.movesBadge}>
+            <Ionicons name="git-compare-outline" size={13} color={Colors.cyanLight} />
+            <Text style={styles.movesText}>MOVES {moves}</Text>
+          </View>
+        </View>
+
         <Text style={styles.tipText}>
-          Tap blue mirror tiles to flip (/ or \) and bounce the beam into the green crystal!
+          Tap mirror tiles to flip (/ or \) and guide the laser into the crystal!
         </Text>
 
         <View style={styles.boardCenter}>
           <ConfettiBurst active={showConfetti} />
           <View style={[styles.board, Shadows.floating, { width: gridPx, height: gridPx }]}>
+            <LinearGradient
+              colors={['#090D16', '#0F172A', '#1E1B4B']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
             <Svg width={gridPx} height={gridPx} style={StyleSheet.absoluteFill}>
-              {/* Grid lines */}
+              <Defs>
+                <RadialGradient id="emitterGrad" cx="35%" cy="30%" r="70%">
+                  <Stop offset="0%" stopColor="#7DD3FC" />
+                  <Stop offset="55%" stopColor="#2563EB" />
+                  <Stop offset="100%" stopColor="#1E3A8A" />
+                </RadialGradient>
+                <RadialGradient id="crystalGrad" cx="35%" cy="30%" r="70%">
+                  <Stop offset="0%" stopColor="#FFFFFF" />
+                  <Stop offset="45%" stopColor={trace.hitTarget ? '#FACC15' : '#34D399'} />
+                  <Stop offset="100%" stopColor={trace.hitTarget ? '#D97706' : '#059669'} />
+                </RadialGradient>
+              </Defs>
+
+              {/* Sci-Fi Optic Grid Lines */}
               {Array.from({ length: level.gridSize + 1 }).map((_, i) => (
                 <React.Fragment key={i}>
                   <Line
@@ -292,7 +364,7 @@ export const LaserBounceGame: React.FC = () => {
                     y1={0}
                     x2={i * cellSize}
                     y2={gridPx}
-                    stroke="#E2E8F0"
+                    stroke="rgba(56, 189, 248, 0.16)"
                     strokeWidth={1}
                   />
                   <Line
@@ -300,61 +372,109 @@ export const LaserBounceGame: React.FC = () => {
                     y1={i * cellSize}
                     x2={gridPx}
                     y2={i * cellSize}
-                    stroke="#E2E8F0"
+                    stroke="rgba(56, 189, 248, 0.16)"
                     strokeWidth={1}
                   />
                 </React.Fragment>
               ))}
 
-              {/* Laser Beam */}
+              {/* Multi-Layer Neon Laser Beam */}
               <Polyline
                 points={trace.pointsStr}
                 fill="none"
-                stroke={trace.hitTarget ? Colors.mint : Colors.coral}
-                strokeWidth={6}
+                stroke={trace.hitTarget ? 'rgba(16, 185, 129, 0.26)' : 'rgba(244, 63, 94, 0.28)'}
+                strokeWidth={15}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Polyline
+                points={trace.pointsStr}
+                fill="none"
+                stroke={trace.hitTarget ? '#10B981' : '#F43F5E'}
+                strokeWidth={7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <Polyline
+                points={trace.pointsStr}
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth={2.4}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
 
-              {/* Emitter */}
-              <Circle
-                cx={level.emitter.col * cellSize + cellSize / 2}
-                cy={level.emitter.row * cellSize + cellSize / 2}
-                r={cellSize * 0.3}
-                fill={Colors.electricBlue}
-                stroke="#FFFFFF"
-                strokeWidth={2.5}
-              />
-              <Circle
-                cx={
-                  level.emitter.col * cellSize +
-                  cellSize / 2 +
-                  DELTA[level.emitter.dir].dc * (cellSize * 0.22)
-                }
-                cy={
-                  level.emitter.row * cellSize +
-                  cellSize / 2 +
-                  DELTA[level.emitter.dir].dr * (cellSize * 0.22)
-                }
-                r={5}
-                fill={Colors.yellow}
-              />
+              {/* Reflection Node Sparks */}
+              {trace.points.slice(1, -1).map((pt, idx) => (
+                <Circle
+                  key={`node-${idx}`}
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={4.5}
+                  fill="#FFFFFF"
+                  opacity={0.9}
+                />
+              ))}
 
-              {/* Crystal Target */}
-              <Circle
-                cx={level.target.col * cellSize + cellSize / 2}
-                cy={level.target.row * cellSize + cellSize / 2}
-                r={cellSize * 0.32}
-                fill={trace.hitTarget ? Colors.yellow : Colors.mint}
-                stroke="#FFFFFF"
-                strokeWidth={2.5}
-              />
-              <Circle
-                cx={level.target.col * cellSize + cellSize / 2}
-                cy={level.target.row * cellSize + cellSize / 2}
-                r={cellSize * 0.14}
-                fill="#FFFFFF"
-              />
+              {/* 3D Emitter Cannon */}
+              {(() => {
+                const ex = level.emitter.col * cellSize + cellSize / 2;
+                const ey = level.emitter.row * cellSize + cellSize / 2;
+                const nx = DELTA[level.emitter.dir].dc;
+                const ny = DELTA[level.emitter.dir].dr;
+                return (
+                  <G>
+                    <Circle cx={ex} cy={ey} r={cellSize * 0.38} fill="rgba(37, 99, 235, 0.28)" />
+                    <Line
+                      x1={ex}
+                      y1={ey}
+                      x2={ex + nx * (cellSize * 0.36)}
+                      y2={ey + ny * (cellSize * 0.36)}
+                      stroke="#94A3B8"
+                      strokeWidth={10}
+                      strokeLinecap="round"
+                    />
+                    <Circle
+                      cx={ex}
+                      cy={ey}
+                      r={cellSize * 0.3}
+                      fill="url(#emitterGrad)"
+                      stroke="#BAE6FD"
+                      strokeWidth={2}
+                    />
+                    <Circle
+                      cx={ex + nx * (cellSize * 0.26)}
+                      cy={ey + ny * (cellSize * 0.26)}
+                      r={4.5}
+                      fill="#FACC15"
+                    />
+                  </G>
+                );
+              })()}
+
+              {/* Faceted Crystal Target */}
+              {(() => {
+                const tx = level.target.col * cellSize + cellSize / 2;
+                const ty = level.target.row * cellSize + cellSize / 2;
+                const cr = cellSize * 0.34;
+                return (
+                  <G>
+                    <Circle
+                      cx={tx}
+                      cy={ty}
+                      r={cr + 8}
+                      fill={trace.hitTarget ? 'rgba(250, 204, 21, 0.32)' : 'rgba(16, 185, 129, 0.24)'}
+                    />
+                    <Polygon
+                      points={`${tx},${ty - cr} ${tx + cr * 0.72},${ty - cr * 0.72} ${tx + cr},${ty} ${tx + cr * 0.72},${ty + cr * 0.72} ${tx},${ty + cr} ${tx - cr * 0.72},${ty + cr * 0.72} ${tx - cr},${ty} ${tx - cr * 0.72},${ty - cr * 0.72}`}
+                      fill="url(#crystalGrad)"
+                      stroke="#FFFFFF"
+                      strokeWidth={2}
+                    />
+                    <Circle cx={tx - 3} cy={ty - 3} r={cr * 0.24} fill="rgba(255,255,255,0.8)" />
+                  </G>
+                );
+              })()}
             </Svg>
 
             {/* Interactive Overlay Cells for Walls & Mirrors */}
@@ -368,7 +488,7 @@ export const LaserBounceGame: React.FC = () => {
                   <Pressable
                     key={`${row}-${col}`}
                     onPress={() => mirror && handleToggleMirror(row, col)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.cellOverlay,
                       {
                         left: col * cellSize + 4,
@@ -377,10 +497,11 @@ export const LaserBounceGame: React.FC = () => {
                         height: cellSize - 8,
                       },
                       isWall ? styles.wallCell : styles.mirrorCell,
+                      pressed && mirror ? { transform: [{ scale: 0.94 }] } : null,
                     ]}
                   >
                     {isWall ? (
-                      <Ionicons name="cube" size={24} color="#64748B" />
+                      <Ionicons name="shield" size={22} color="#94A3B8" />
                     ) : (
                       <View
                         style={[
@@ -391,7 +512,9 @@ export const LaserBounceGame: React.FC = () => {
                             ],
                           },
                         ]}
-                      />
+                      >
+                        <View style={styles.mirrorShine} />
+                      </View>
                     )}
                   </Pressable>
                 );
@@ -454,11 +577,61 @@ export const LaserBounceGame: React.FC = () => {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.xs,
+  },
+  levelPills: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  lvlPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lvlPillActive: {
+    backgroundColor: Colors.electricBlue,
+    borderColor: Colors.electricBlue,
+  },
+  lvlPillLocked: {
+    opacity: 0.55,
+  },
+  lvlPillText: {
+    ...Typography.badge,
+    fontSize: 12,
+    color: Colors.textPrimary,
+  },
+  movesBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.borderSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  movesText: {
+    ...Typography.badge,
+    fontSize: 11,
+    color: Colors.textPrimary,
+  },
   tipText: {
     ...Typography.caption,
     color: Colors.textSecondary,
     textAlign: 'center',
     marginBottom: Spacing.sm,
+    paddingHorizontal: Spacing.md,
   },
   boardCenter: {
     flex: 1,
@@ -466,10 +639,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   board: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#090D16',
     borderRadius: Radii.xl,
     borderWidth: 2.5,
-    borderColor: Colors.borderSubtle,
+    borderColor: '#38BDF8',
     overflow: 'hidden',
   },
   cellOverlay: {
@@ -479,19 +652,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   wallCell: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#1E293B',
     borderWidth: 1.5,
-    borderColor: '#94A3B8',
+    borderBottomWidth: 3.5,
+    borderColor: '#475569',
   },
   mirrorCell: {
-    backgroundColor: 'rgba(14, 165, 233, 0.14)',
+    backgroundColor: 'rgba(14, 165, 233, 0.16)',
     borderWidth: 1.5,
-    borderColor: Colors.electricBlueLight,
+    borderColor: 'rgba(56, 189, 248, 0.65)',
   },
   mirrorBar: {
-    width: '78%',
-    height: 7,
+    width: '80%',
+    height: 8,
     borderRadius: Radii.pill,
-    backgroundColor: Colors.electricBlue,
+    backgroundColor: '#38BDF8',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  mirrorShine: {
+    height: 2.5,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
   },
 });
