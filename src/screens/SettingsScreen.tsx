@@ -6,6 +6,7 @@ import { AnimatedScreen, BouncyButton, BlinzoHeader, UniverseBackground } from '
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
 import { AudioService } from '@/services/audio/audioService';
+import { UpdateService } from '@/services/update/updateService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GraphicsQuality, TargetFps } from '@/types';
 import { getDeviceDisplayProfile, measureDisplayHz } from '@/utils/deviceCapabilities';
@@ -57,6 +58,40 @@ export const SettingsScreen: React.FC = () => {
   const scrollRef = useSmoothScrollToTop();
   const { settings, updateSettings, resetAllData } = useBlinzo();
   const [measuredHz, setMeasuredHz] = useState<number | undefined>(undefined);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const handleCheckUpdates = async () => {
+    if (checkingUpdate) return;
+    AudioService.playEffect('tap');
+    setCheckingUpdate(true);
+    try {
+      const info = await UpdateService.checkForUpdate({ ignoreDismissed: true });
+      if (info.available) {
+        Alert.alert(
+          'Update Available!',
+          info.releaseNotes ??
+            `A new version (v${info.latestVersion}) of Blinzo is available on Google Play.`,
+          [
+            { text: 'Later', style: 'cancel' },
+            {
+              text: 'Update Now',
+              onPress: () => {
+                void UpdateService.startUpdate(info);
+              },
+            },
+          ]
+        );
+      } else {
+        Alert.alert(
+          'Up to Date',
+          `You're on the latest version (v${info.currentVersion}).`,
+          [{ text: 'OK' }]
+        );
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   useEffect(() => {
     return measureDisplayHz((hz) => setMeasuredHz(hz));
@@ -212,8 +247,27 @@ export const SettingsScreen: React.FC = () => {
             <View style={styles.divider} />
             <View style={styles.metaRow}>
               <Text style={styles.metaLabel}>Version</Text>
-              <Text style={styles.metaValue}>1.0.0</Text>
+              <Text style={styles.metaValue}>{UpdateService.getCurrentVersion()}</Text>
             </View>
+            <View style={styles.divider} />
+            <Pressable
+              onPress={() => {
+                void handleCheckUpdates();
+              }}
+              disabled={checkingUpdate}
+              style={styles.updateRow}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: '#10B98120' }]}>
+                <Ionicons name="cloud-download-outline" size={20} color={Colors.mintDark} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[Typography.cardTitle, styles.rowTitle]}>
+                  {checkingUpdate ? 'Checking Play Store...' : 'Check for Updates'}
+                </Text>
+                <Text style={styles.rowDesc}>Check if a newer version is live on Play Store</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+            </Pressable>
           </View>
 
           <View style={styles.resetWrap}>
@@ -251,6 +305,11 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
   },
   row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.xs,
+  },
+  updateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: Spacing.xs,

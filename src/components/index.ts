@@ -7,5 +7,6 @@ export * from './GameCard';
 export * from './BlinzoHeader';
 export * from './BlinzoMascot';
 export * from './BlinzoSplash';
+export * from './InAppUpdatePrompt';
 export * from './OfflineGate';
 export * from './UniverseBackground';

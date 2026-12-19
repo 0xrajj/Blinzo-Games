@@ -4,7 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { BlinzoSplash, OfflineGate } from '@/components';
+import { BlinzoSplash, InAppUpdatePrompt, OfflineGate } from '@/components';
 import { GameLaunchModal } from '@/components/GameLaunchModal';
 import { BlinzoProvider, useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
@@ -52,6 +52,7 @@ const AppNavigatorWithSplash: React.FC = () => {
       </Stack>
       <GameLaunchModal />
       <OfflineGate />
+      <InAppUpdatePrompt />
       {splashMounted ? <BlinzoSplash visible={showSplash} /> : null}
     </>
   );
