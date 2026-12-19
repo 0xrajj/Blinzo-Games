@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AnimatedScreen, BouncyButton, BlinzoHeader, UniverseBackground } from '@/components';
@@ -10,6 +10,9 @@ import { UpdateService } from '@/services/update/updateService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GraphicsQuality, TargetFps } from '@/types';
 import { getDeviceDisplayProfile, measureDisplayHz } from '@/utils/deviceCapabilities';
+
+const PRIVACY_POLICY_URL =
+  'https://docs.google.com/document/d/1f_m43-LhIM6zu3IMOcqbT63b6J0jFZRKtr1-Qd0SAx4/edit?usp=sharing';
 
 const GRAPHICS_OPTIONS: Array<{ id: GraphicsQuality; label: string; sub: string }> = [
   { id: 'hd', label: 'HD', sub: '720p' },
@@ -59,6 +62,19 @@ export const SettingsScreen: React.FC = () => {
   const { settings, updateSettings, resetAllData } = useBlinzo();
   const [measuredHz, setMeasuredHz] = useState<number | undefined>(undefined);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const handleOpenPrivacyPolicy = async () => {
+    AudioService.playEffect('tap');
+    try {
+      await Linking.openURL(PRIVACY_POLICY_URL);
+    } catch {
+      Alert.alert(
+        'Unable to Open Link',
+        'Please visit our Privacy Policy in your browser.',
+        [{ text: 'OK' }]
+      );
+    }
+  };
 
   const handleCheckUpdates = async () => {
     if (checkingUpdate) return;
@@ -267,6 +283,22 @@ export const SettingsScreen: React.FC = () => {
                 <Text style={styles.rowDesc}>Check if a newer version is live on Play Store</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+            </Pressable>
+            <View style={styles.divider} />
+            <Pressable
+              onPress={() => {
+                void handleOpenPrivacyPolicy();
+              }}
+              style={styles.updateRow}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: '#2563EB20' }]}>
+                <Ionicons name="shield-checkmark-outline" size={20} color={Colors.electricBlue} />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={[Typography.cardTitle, styles.rowTitle]}>Privacy Policy</Text>
+                <Text style={styles.rowDesc}>Read how Blinzo handles data & privacy</Text>
+              </View>
+              <Ionicons name="open-outline" size={18} color={Colors.textMuted} />
             </Pressable>
           </View>
 
