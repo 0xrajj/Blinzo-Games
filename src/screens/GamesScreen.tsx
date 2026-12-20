@@ -135,6 +135,7 @@ export const GamesScreen: React.FC = () => {
               style={styles.searchInput}
               returnKeyType="search"
               autoCorrect={false}
+              maxLength={64}
             />
             {searchQuery.length > 0 ? (
               <Pressable

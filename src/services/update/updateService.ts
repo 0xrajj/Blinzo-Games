@@ -54,10 +54,21 @@ function isExpoGo(): boolean {
   return Constants.appOwnership === 'expo';
 }
 
+function isSafeHttpsUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 function getRemoteUpdateUrl(): string | null {
   const extra = Constants.expoConfig?.extra as { updateCheckUrl?: string } | undefined;
   const url = extra?.updateCheckUrl;
-  return typeof url === 'string' && url.trim().length > 0 ? url.trim() : null;
+  if (typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  return trimmed.length > 0 && isSafeHttpsUrl(trimmed) ? trimmed : null;
 }
 
 export function isNewerVersion(remote: string, current: string): boolean {
@@ -97,7 +108,8 @@ class UpdateServiceImpl {
 
   public async openPlayStore(customUrl?: string): Promise<void> {
     const pkg = getAndroidPackage();
-    const webUrl = customUrl ?? getPlayStoreUrl(pkg);
+    const fallbackUrl = getPlayStoreUrl(pkg);
+    const webUrl = customUrl && isSafeHttpsUrl(customUrl) ? customUrl : fallbackUrl;
 
     if (Platform.OS === 'android') {
       const marketUrl = `market://details?id=${encodeURIComponent(pkg)}`;
@@ -199,7 +211,8 @@ class UpdateServiceImpl {
                 data.releaseNotes ??
                 'Update Blinzo on Google Play for new improvements, smoother gameplay, and bug fixes.',
               forceUpdate,
-              storeUrl: data.storeUrl ?? storeUrl,
+              storeUrl:
+                data.storeUrl && isSafeHttpsUrl(data.storeUrl) ? data.storeUrl : storeUrl,
               source: 'remote_manifest',
             };
           }
