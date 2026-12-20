@@ -254,6 +254,7 @@ export const BrickBreakerGame: React.FC = () => {
       }
 
       // Accurate Circle-vs-AABB Brick Collisions
+      let bricksDirty = false;
       for (const b of s.bricks) {
         if (!b.alive) continue;
         const closestX = Math.max(b.x, Math.min(s.bx, b.x + b.w));
@@ -262,6 +263,7 @@ export const BrickBreakerGame: React.FC = () => {
         const dy = s.by - closestY;
 
         if (dx * dx + dy * dy <= BALL_R * BALL_R) {
+          bricksDirty = true;
           // Reflect along dominant axis
           if (Math.abs(dx) > Math.abs(dy)) {
             s.vx = -s.vx;
@@ -315,11 +317,13 @@ export const BrickBreakerGame: React.FC = () => {
       }
 
       // Update Particles
+      const hadParticles = s.particles.length > 0;
       s.particles = s.particles
         .map((p) => ({ ...p, x: p.x + p.vx * dt, y: p.y + p.vy * dt, ttl: p.ttl - dt }))
         .filter((p) => p.ttl > 0);
 
       // Update Power Capsules
+      const hadCapsules = s.capsules.length > 0;
       const nextCapsules: PowerCapsule[] = [];
       for (const cap of s.capsules) {
         cap.y += cap.vy * dt;
@@ -388,10 +392,16 @@ export const BrickBreakerGame: React.FC = () => {
       }
 
       setBallPos({ x: s.bx, y: s.by });
-      setTrail([...s.trail]);
-      setBricks(s.bricks.map((b) => ({ ...b })));
-      setParticles([...s.particles]);
-      setCapsules([...s.capsules]);
+      setTrail(s.trail);
+      if (bricksDirty) {
+        setBricks(s.bricks.map((b) => ({ ...b })));
+      }
+      if (s.particles.length > 0 || hadParticles) {
+        setParticles(s.particles);
+      }
+      if (s.capsules.length > 0 || hadCapsules) {
+        setCapsules(s.capsules);
+      }
       rafRef.current = requestAnimationFrame(tick);
     };
 

@@ -1,7 +1,9 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,16 +11,15 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { AnimatedScreen, BouncyButton, GameCard, BlinzoHeader, UniverseBackground } from '@/components';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { GAMES_BY_ID, GAMES_REGISTRY } from '@/games/registry';
-import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
-import { GameCategory, GameId } from '@/types';
+import { GameCategory, GameDefinition, GameId } from '@/types';
 
 type FilterOption = 'All' | '2-Player' | 'Kids & Brain' | GameCategory;
 
@@ -34,21 +35,37 @@ const CATEGORIES: FilterOption[] = [
 
 export const GamesScreen: React.FC = () => {
   const router = useRouter();
-  const scrollRef = useSmoothScrollToTop({ scrollOnFocus: false });
+  const navigation = useNavigation();
+  const listRef = useRef<ComponentRef<typeof FlatList<GameDefinition>>>(null);
   const lastScrollYRef = useRef(0);
   const { highScores, requestLaunchGame, markGameOpened } = useBlinzo();
   const [selectedCategory, setSelectedCategory] = useState<FilterOption>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Scroll to top when re-tapping the active Games tab
+  useEffect(() => {
+    const unsubscribe = (
+      navigation as unknown as {
+        addListener?: (event: string, cb: () => void) => () => void;
+      }
+    )?.addListener?.('tabPress', () => {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, [navigation]);
+
+  // Preserve exact scroll position when returning from a game
   useFocusEffect(
     useCallback(() => {
       const y = lastScrollYRef.current;
       if (y > 0) {
         requestAnimationFrame(() => {
-          scrollRef.current?.scrollTo({ y, animated: false });
+          listRef.current?.scrollToOffset({ offset: y, animated: false });
         });
       }
-    }, [scrollRef])
+    }, [])
   );
 
   const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -86,6 +103,19 @@ export const GamesScreen: React.FC = () => {
     },
     [markGameOpened, requestLaunchGame, router]
   );
+
+  const renderGameCard = useCallback(
+    ({ item }: { item: GameDefinition }) => (
+      <GameCard
+        game={item}
+        highScore={highScores[item.id]}
+        onSelect={openGame}
+      />
+    ),
+    [highScores, openGame]
+  );
+
+  const keyExtractor = useCallback((item: GameDefinition) => item.id, []);
 
   return (
     <UniverseBackground>
@@ -144,15 +174,21 @@ export const GamesScreen: React.FC = () => {
           </ScrollView>
         </View>
 
-        <ScrollView
-          ref={scrollRef}
+        <FlatList
+          ref={listRef}
+          data={filteredGames}
+          renderItem={renderGameCard}
+          keyExtractor={keyExtractor}
           onScroll={handleScroll}
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
-        >
-          {filteredGames.length === 0 ? (
+          initialNumToRender={7}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          ListEmptyComponent={
             <View style={[styles.emptyCard, Shadows.card]}>
               <Ionicons name="search-outline" size={34} color={Colors.electricBlue} />
               <Text style={[Typography.cardTitle, styles.emptyTitle]}>No Games Found</Text>
@@ -168,17 +204,8 @@ export const GamesScreen: React.FC = () => {
                 }}
               />
             </View>
-          ) : (
-            filteredGames.map((game) => (
-              <GameCard
-                key={game.id}
-                game={game}
-                highScore={highScores[game.id]}
-                onSelect={openGame}
-              />
-            ))
-          )}
-        </ScrollView>
+          }
+        />
         </SafeAreaView>
       </AnimatedScreen>
     </UniverseBackground>

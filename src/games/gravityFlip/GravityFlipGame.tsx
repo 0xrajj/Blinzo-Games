@@ -94,6 +94,9 @@ export const GravityFlipGame: React.FC = () => {
     spawnTimer: 0,
     gridOffset: 0,
     lastFrame: 0,
+    lastScoreUi: -1,
+    lastCoresUi: -1,
+    lastSpeedUi: -1,
   });
 
   const rafRef = useRef<number | null>(null);
@@ -134,6 +137,9 @@ export const GravityFlipGame: React.FC = () => {
       spawnTimer: 28,
       gridOffset: 0,
       lastFrame: 0,
+      lastScoreUi: -1,
+      lastCoresUi: -1,
+      lastSpeedUi: -1,
     };
     setScore(0);
     setCoresCount(0);
@@ -269,9 +275,19 @@ export const GravityFlipGame: React.FC = () => {
         }
 
         const totalScore = Math.floor(s.distance) + s.bonusScore;
-        setScore(totalScore);
-        setCoresCount(s.coresCollected);
-        setSpeedMult(Number((s.speed / 4.4).toFixed(1)));
+        if (totalScore !== s.lastScoreUi) {
+          s.lastScoreUi = totalScore;
+          setScore(totalScore);
+        }
+        if (s.coresCollected !== s.lastCoresUi) {
+          s.lastCoresUi = s.coresCollected;
+          setCoresCount(s.coresCollected);
+        }
+        const nextSpeedMult = Number((s.speed / 4.4).toFixed(1));
+        if (nextSpeedMult !== s.lastSpeedUi) {
+          s.lastSpeedUi = nextSpeedMult;
+          setSpeedMult(nextSpeedMult);
+        }
         setRenderState({
           playerY: s.playerY,
           gravDir: s.gravDir,
