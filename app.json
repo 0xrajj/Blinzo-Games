@@ -9,10 +9,12 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.blinzo.raj"
+      "bundleIdentifier": "com.blinzo.raj",
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.blinzo.raj",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#0EA5E9",
         "foregroundImage": "./assets/android-icon-foreground.png",
