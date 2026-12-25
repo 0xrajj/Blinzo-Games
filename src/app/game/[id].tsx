@@ -2,6 +2,12 @@ import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { ArrowEscapeGame } from '@/games/arrowEscape/ArrowEscapeGame';
 import { ArrowOutGame } from '@/games/arrowOut/ArrowOutGame';
+import { BlockFitGame } from '@/games/blockFit/BlockFitGame';
+import { BoltOutGame } from '@/games/boltOut/BoltOutGame';
+import { FlowConnectGame } from '@/games/flowConnect/FlowConnectGame';
+import { OneLineGame } from '@/games/oneLine/OneLineGame';
+import { TrafficJamGame } from '@/games/trafficJam/TrafficJamGame';
+import { WaterSortGame } from '@/games/waterSort/WaterSortGame';
 import { BallRushGame } from '@/games/ballRush/BallRushGame';
 import { BarrierDashGame } from '@/games/barrierDash/BarrierDashGame';
 import { BrickBreakerGame } from '@/games/brickBreaker/BrickBreakerGame';
@@ -50,6 +56,18 @@ export default function GameLaunchRoute() {
       return <ArrowEscapeGame />;
     case 'arrowOut':
       return <ArrowOutGame />;
+    case 'waterSort':
+      return <WaterSortGame />;
+    case 'oneLine':
+      return <OneLineGame />;
+    case 'flowConnect':
+      return <FlowConnectGame />;
+    case 'trafficJam':
+      return <TrafficJamGame />;
+    case 'blockFit':
+      return <BlockFitGame />;
+    case 'boltOut':
+      return <BoltOutGame />;
     case 'perfectStack':
       return <PerfectStackGame />;
     case 'colorSwitch':

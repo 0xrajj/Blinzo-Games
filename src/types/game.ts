@@ -35,7 +35,13 @@ export type GameId =
   | 'barrierDash'
   | 'unoClassic'
   | 'snakeArena'
-  | 'arrowOut';
+  | 'arrowOut'
+  | 'waterSort'
+  | 'oneLine'
+  | 'flowConnect'
+  | 'trafficJam'
+  | 'blockFit'
+  | 'boltOut';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 

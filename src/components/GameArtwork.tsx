@@ -74,6 +74,79 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
         </Svg>
       );
 
+    case 'waterSort':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          <Rect x={20} y={22} width={14} height={38} rx={7} fill="#1E293B" stroke="#E2E8F0" strokeWidth={2} />
+          <Rect x={22} y={40} width={10} height={18} rx={4} fill="#EF4444" />
+          <Rect x={22} y={30} width={10} height={10} fill="#3B82F6" />
+          <Rect x={46} y={22} width={14} height={38} rx={7} fill="#1E293B" stroke="#E2E8F0" strokeWidth={2} />
+          <Rect x={48} y={36} width={10} height={22} rx={4} fill="#10B981" />
+          <Rect x={48} y={26} width={10} height={10} fill="#F59E0B" />
+        </Svg>
+      );
+
+    case 'oneLine':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#FFFFFF" />
+          <Path d="M22 54 L40 20 L58 54 L22 36 L58 36 Z" stroke="#0EA5E9" strokeWidth={4} fill="none" strokeLinejoin="round" />
+          <Circle cx={22} cy={54} r={4.5} fill="#1E293B" />
+          <Circle cx={40} cy={20} r={4.5} fill="#F59E0B" />
+          <Circle cx={58} cy={54} r={4.5} fill="#1E293B" />
+        </Svg>
+      );
+
+    case 'flowConnect':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          <Path d="M22 24 L42 24 L42 54 L58 54" stroke="#EF4444" strokeWidth={7} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <Path d="M22 54 L28 54 L28 38 L58 38 L58 24" stroke="#3B82F6" strokeWidth={7} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <Circle cx={22} cy={24} r={6} fill="#EF4444" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={58} cy={54} r={6} fill="#EF4444" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={22} cy={54} r={6} fill="#3B82F6" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={58} cy={24} r={6} fill="#3B82F6" stroke="#FFF" strokeWidth={1.5} />
+        </Svg>
+      );
+
+    case 'trafficJam':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#1E293B" />
+          <Rect x={16} y={36} width={30} height={14} rx={5} fill="#EF4444" stroke="#FFF" strokeWidth={1.5} />
+          <Rect x={50} y={20} width={14} height={30} rx={5} fill="#3B82F6" stroke="#FFF" strokeWidth={1.5} />
+          <Rect x={24} y={54} width={28} height={12} rx={4} fill="#F59E0B" />
+          <Path d="M52 43 L66 43" stroke="#FACC15" strokeWidth={3} strokeLinecap="round" />
+        </Svg>
+      );
+
+    case 'blockFit':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0B1120" />
+          <Rect x={18} y={20} width={14} height={14} rx={3} fill="#10B981" />
+          <Rect x={34} y={20} width={14} height={14} rx={3} fill="#10B981" />
+          <Rect x={50} y={20} width={14} height={14} rx={3} fill="#06B6D4" />
+          <Rect x={18} y={36} width={14} height={14} rx={3} fill="#F59E0B" />
+          <Rect x={34} y={36} width={14} height={14} rx={3} fill="#EC4899" />
+          <Rect x={34} y={52} width={14} height={14} rx={3} fill="#EC4899" />
+        </Svg>
+      );
+
+    case 'boltOut':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#785937" />
+          <Rect x={18} y={24} width={44} height={14} rx={6} fill="#EF4444" stroke="#FFF" strokeWidth={1.5} />
+          <Rect x={32} y={18} width={14} height={44} rx={6} fill="#3B82F6" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={25} cy={31} r={4.5} fill="#FACC15" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={55} cy={31} r={4.5} fill="#FACC15" stroke="#FFF" strokeWidth={1.5} />
+          <Circle cx={39} cy={55} r={4.5} fill="#10B981" stroke="#FFF" strokeWidth={1.5} />
+        </Svg>
+      );
+
     case 'twoHands':
       return (
         <Svg width={size} height={size} viewBox="0 0 80 80">

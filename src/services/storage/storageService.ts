@@ -57,6 +57,12 @@ export const DEFAULT_HIGH_SCORES: HighScoreMap = {
   unoClassic: 0,
   snakeArena: 0,
   arrowOut: 0,
+  waterSort: 0,
+  oneLine: 0,
+  flowConnect: 0,
+  trafficJam: 0,
+  blockFit: 0,
+  boltOut: 0,
 };
 
 const makeDefaultProgress = (gameId: GameId) => ({
@@ -107,6 +113,12 @@ export const createDefaultGameProgress = (): GameProgressMap => ({
   unoClassic: makeDefaultProgress('unoClassic'),
   snakeArena: makeDefaultProgress('snakeArena'),
   arrowOut: makeDefaultProgress('arrowOut'),
+  waterSort: makeDefaultProgress('waterSort'),
+  oneLine: makeDefaultProgress('oneLine'),
+  flowConnect: makeDefaultProgress('flowConnect'),
+  trafficJam: makeDefaultProgress('trafficJam'),
+  blockFit: makeDefaultProgress('blockFit'),
+  boltOut: makeDefaultProgress('boltOut'),
 });
 
 export const DEFAULT_ACHIEVEMENTS: Achievement[] = [
