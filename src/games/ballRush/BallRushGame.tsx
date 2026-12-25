@@ -33,6 +33,61 @@ const LANE_X = [-1.8, 0, 1.8] as const;
 const SEG_LEN = 30;
 const SEG_COUNT = 6;
 
+/** Plays a heavy stone-on-concrete thud sound when the boulder lands after a jump. */
+function playStoneThud(intensity = 0.7) {
+  const clamped = Math.max(0.35, Math.min(1, intensity));
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctor) {
+        const ctx = new Ctor();
+        const now = ctx.currentTime;
+        // Deep low-frequency stone slam body
+        const osc = ctx.createOscillator();
+        const oscGain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(128 + clamped * 24, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+        oscGain.gain.setValueAtTime(0.001, now);
+        oscGain.gain.linearRampToValueAtTime(0.42 * clamped, now + 0.008);
+        oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(oscGain);
+        oscGain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+
+        // Short filtered concrete grit burst
+        const bufLen = Math.floor(ctx.sampleRate * 0.09);
+        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < bufLen; i++) {
+          ch[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
+        }
+        const noise = ctx.createBufferSource();
+        noise.buffer = buf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 320;
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.22 * clamped, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+        return;
+      }
+    } catch {
+      // Fallback to AudioService below
+    }
+  }
+  // Native Android/iOS heavy impact cue
+  AudioService.playEffect(clamped > 0.8 ? 'gameover' : 'pop');
+  void AudioService.playHaptic(clamped > 0.72 ? 'heavy' : 'medium');
+}
+
 /**
  * Generates lightweight tileable procedural PBR textures (Albedo, Normal, Roughness, AO, Caustics)
  * via THREE.DataTexture so they work identically on Android Expo Go, iOS, and Web.
@@ -419,14 +474,26 @@ export const BallRushGame: React.FC = () => {
         depthWrite: false,
       });
 
-      // Concrete Bridge Curb Parapets + Yellow Shoulder Line
-      const railGeo = new THREE.BoxGeometry(0.32, 0.44, SEG_LEN);
+      // Realistic Roadside Concrete Parapet Walls + Steel Highway Guardrail + Cat-Eye Reflectors
+      const railGeo = new THREE.BoxGeometry(0.42, 0.34, SEG_LEN);
+      const railTopGeo = new THREE.BoxGeometry(0.28, 0.34, SEG_LEN);
       const railMat = new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
         map: pbr.albedoMap,
         roughness: 0.92,
         metalness: 0.05,
       });
+      const guardBeamGeo = new THREE.BoxGeometry(0.08, 0.14, SEG_LEN);
+      const guardPostGeo = new THREE.BoxGeometry(0.11, 0.56, 0.11);
+      const steelMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.36,
+        metalness: 0.72,
+      });
+      const reflectorGeo = new THREE.BoxGeometry(0.1, 0.08, 0.24);
+      const reflectorAmberMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+      const reflectorRedMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+
       const curbStripeGeo = new THREE.BoxGeometry(0.09, 0.02, SEG_LEN);
       const curbStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
       // Classic dashed white highway lane dividers
@@ -440,17 +507,42 @@ export const BallRushGame: React.FC = () => {
         const causticLayer = new THREE.Mesh(causticGeo, causticMat);
         causticLayer.rotation.x = -Math.PI / 2;
         causticLayer.position.y = 0.008;
-        // Concrete curbs on both sides of the bridge
-        const rL = new THREE.Mesh(railGeo, railMat);
-        rL.position.set(-TRACK_HALF_W - 0.16, 0.16, 0);
-        const rR = new THREE.Mesh(railGeo, railMat);
-        rR.position.set(TRACK_HALF_W + 0.16, 0.16, 0);
+
+        // Stepped concrete parapet wall on left & right shoulders
+        const rLBase = new THREE.Mesh(railGeo, railMat);
+        rLBase.position.set(-TRACK_HALF_W - 0.21, 0.12, 0);
+        const rLTop = new THREE.Mesh(railTopGeo, railMat);
+        rLTop.position.set(-TRACK_HALF_W - 0.28, 0.44, 0);
+        const rRBase = new THREE.Mesh(railGeo, railMat);
+        rRBase.position.set(TRACK_HALF_W + 0.21, 0.12, 0);
+        const rRTop = new THREE.Mesh(railTopGeo, railMat);
+        rRTop.position.set(TRACK_HALF_W + 0.28, 0.44, 0);
+
+        // Brushed steel highway guardrail beam mounted above concrete wall
+        const gBeamL = new THREE.Mesh(guardBeamGeo, steelMat);
+        gBeamL.position.set(-TRACK_HALF_W - 0.24, 0.94, 0);
+        const gBeamR = new THREE.Mesh(guardBeamGeo, steelMat);
+        gBeamR.position.set(TRACK_HALF_W + 0.24, 0.94, 0);
+
         // Solid yellow shoulder edge lines
         const shL = new THREE.Mesh(curbStripeGeo, curbStripeMat);
         shL.position.set(-TRACK_HALF_W + 0.12, 0.015, 0);
         const shR = new THREE.Mesh(curbStripeGeo, curbStripeMat);
         shR.position.set(TRACK_HALF_W - 0.12, 0.015, 0);
-        seg.add(deck, causticLayer, rL, rR, shL, shR);
+        seg.add(deck, causticLayer, rLBase, rLTop, rRBase, rRTop, gBeamL, gBeamR, shL, shR);
+
+        // Steel guardrail posts & glowing cat-eye reflectors every 6m
+        for (let zOff = -12; zOff <= 12; zOff += 6) {
+          const postL = new THREE.Mesh(guardPostGeo, steelMat);
+          postL.position.set(-TRACK_HALF_W - 0.29, 0.78, zOff);
+          const postR = new THREE.Mesh(guardPostGeo, steelMat);
+          postR.position.set(TRACK_HALF_W + 0.29, 0.78, zOff);
+          const refL = new THREE.Mesh(reflectorGeo, reflectorAmberMat);
+          refL.position.set(-TRACK_HALF_W - 0.13, 0.56, zOff);
+          const refR = new THREE.Mesh(reflectorGeo, reflectorRedMat);
+          refR.position.set(TRACK_HALF_W + 0.13, 0.56, zOff);
+          seg.add(postL, postR, refL, refR);
+        }
 
         // Dashed white highway lane dividers between the 3 lanes
         for (let zOff = -12; zOff <= 12; zOff += 8) {
@@ -465,6 +557,101 @@ export const BallRushGame: React.FC = () => {
         scene.add(seg);
         trackSegments.push(seg);
       }
+
+      // Ultra-Realistic Animated Ocean Below the Concrete Highway Bridge (Single GPU Shader Draw Call)
+      const oceanUniforms = {
+        uTime: { value: 0 },
+        uPlayerZ: { value: 0 },
+        uFogColor: { value: new THREE.Color(0x0b1220) },
+      };
+      const oceanMat = new THREE.ShaderMaterial({
+        uniforms: oceanUniforms,
+        vertexShader: `
+          uniform float uTime;
+          varying vec3 vWorldPos;
+          varying float vWave;
+          varying float vSlopeX;
+          varying float vSlopeZ;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vec2 p = wp.xz;
+            // 4-directional Gerstner-style rolling swells with steepened crests
+            float p1 = p.x * 0.44 + p.y * 0.22 + uTime * 1.45;
+            float p2 = p.x * -0.32 + p.y * 0.56 + uTime * 1.85;
+            float p3 = p.x * 0.85 - p.y * 0.62 + uTime * 2.35;
+            float p4 = p.x * -0.58 - p.y * 0.94 + uTime * 2.8;
+            float h = sin(p1) * 0.16 + sin(p2) * 0.11 + sin(p3) * 0.06 + sin(p4) * 0.04;
+            // Steepened crest sharpening
+            h += 0.05 * pow(max(0.0, sin(p1) * 0.5 + 0.5), 2.5);
+            wp.y += h;
+            // Analytical slope derivatives for physically accurate wave normals
+            vSlopeX = cos(p1) * 0.44 * 0.16 + cos(p2) * -0.32 * 0.11 + cos(p3) * 0.85 * 0.06 + cos(p4) * -0.58 * 0.04;
+            vSlopeZ = cos(p1) * 0.22 * 0.16 + cos(p2) * 0.56 * 0.11 + cos(p3) * -0.62 * 0.06 + cos(p4) * -0.94 * 0.04;
+            vWorldPos = wp.xyz;
+            vWave = h;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uPlayerZ;
+          uniform vec3 uFogColor;
+          varying vec3 vWorldPos;
+          varying float vWave;
+          varying float vSlopeX;
+          varying float vSlopeZ;
+
+          void main() {
+            vec2 p = vWorldPos.xz;
+            // Combine swell slope with fine high-frequency capillary ripples
+            float r1 = sin(p.x * 2.3 + p.y * 1.5 + uTime * 2.8);
+            float r2 = cos(p.x * 1.9 - p.y * 2.6 + uTime * 2.2);
+            vec3 n = normalize(vec3(-vSlopeX * 2.2 + r1 * 0.08, 1.0, -vSlopeZ * 2.2 + r2 * 0.08));
+
+            vec3 viewDir = normalize(cameraPosition - vWorldPos);
+            vec3 sunDir = normalize(vec3(0.42, 0.72, -0.55));
+            vec3 halfVec = normalize(sunDir + viewDir);
+
+            // Fresnel sky reflection
+            float ndv = max(dot(n, viewDir), 0.0);
+            float fresnel = pow(1.0 - ndv, 3.8);
+
+            // Physically inspired deep ocean absorption -> sunlit teal crests -> sky sheen
+            vec3 deepCol = vec3(0.006, 0.05, 0.11);
+            vec3 midCol = vec3(0.015, 0.23, 0.34);
+            vec3 crestCol = vec3(0.06, 0.42, 0.52);
+            vec3 skyCol = vec3(0.24, 0.58, 0.78);
+            vec3 col = mix(deepCol, midCol, clamp(vWave * 2.2 + 0.45, 0.0, 1.0));
+            col = mix(col, crestCol, smoothstep(0.08, 0.28, vWave) * 0.7);
+            col = mix(col, skyCol, fresnel * 0.72);
+
+            // Crisp sunlight specular sparkles hugging real wave slopes
+            float spec = pow(max(dot(n, halfVec), 0.0), 72.0);
+            float broadSpec = pow(max(dot(n, halfVec), 0.0), 14.0);
+            col += vec3(0.98, 0.96, 0.9) * spec * 1.6;
+            col += vec3(0.35, 0.65, 0.85) * broadSpec * 0.28;
+
+            // Dynamic white sea foam along concrete bridge piers & steep crests
+            float distFromBridge = abs(p.x);
+            float foamNoise = sin(p.y * 1.6 + uTime * 3.1 + r1 * 1.8) * 0.5 + 0.5;
+            float pierFoam = smoothstep(5.6, 2.75, distFromBridge) * smoothstep(0.48, 0.92, foamNoise);
+            float crestFoam = smoothstep(0.2, 0.31, vWave) * smoothstep(0.35, 0.85, foamNoise) * 0.7;
+            col = mix(col, vec3(0.88, 0.95, 1.0), clamp(pierFoam * 0.62 + crestFoam, 0.0, 0.82));
+
+            // Smooth horizon exponential fog blend
+            float dFog = max(0.0, (uPlayerZ - vWorldPos.z) * 0.015);
+            float fogFactor = 1.0 - exp(-dFog * dFog);
+            col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const oceanGeo = new THREE.PlaneGeometry(140, 260, 28, 42);
+      const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+      oceanMesh.rotation.x = -Math.PI / 2;
+      oceanMesh.position.set(0, -1.65, -60);
+      scene.add(oceanMesh);
 
       // Shared Procedural Concrete & Hazard Textures (used by both side pillars & roadblocks)
       const createConcreteTexture = () => {
@@ -516,6 +703,8 @@ export const BallRushGame: React.FC = () => {
       const concreteTex = createConcreteTexture();
       const yellowBlackHazardTex = createHazardStripeTexture([250, 204, 21], [24, 24, 27]);
       const redWhiteHazardTex = createHazardStripeTexture([220, 38, 38], [241, 245, 249]);
+      const redYellowHazardTex = createHazardStripeTexture([220, 38, 38], [250, 204, 21]);
+      redYellowHazardTex.repeat.set(3, 1);
 
       const concreteMat = new THREE.MeshStandardMaterial({
         map: concreteTex,
@@ -536,15 +725,63 @@ export const BallRushGame: React.FC = () => {
         metalness: 0.1,
       });
 
-      // Realistic Concrete Side Pillars (Stepped Plinth + Weathered Column + Hazard Band + Crown)
+      // Realistic Concrete Side Pillars (Stepped Plinth + Weathered Column + Red/Yellow Blinking Bands + Glass Beacon Lights)
       const pillars: THREE.Group[] = [];
       const pilPlinthGeo = new THREE.BoxGeometry(0.96, 0.55, 0.96);
       const pilCollarGeo = new THREE.BoxGeometry(0.76, 0.24, 0.76);
       const pilShaftGeo = new THREE.CylinderGeometry(0.32, 0.36, 3.85, 8);
-      const pilBandGeo = new THREE.CylinderGeometry(0.365, 0.37, 0.3, 8);
+      const pilBandLowGeo = new THREE.CylinderGeometry(0.365, 0.37, 0.34, 8);
+      const pilBandHighGeo = new THREE.CylinderGeometry(0.335, 0.34, 0.3, 8);
       const pilCrownGeo = new THREE.BoxGeometry(0.86, 0.32, 0.86);
-      const pilLampGeo = new THREE.BoxGeometry(0.46, 0.12, 0.46);
-      const pilLampMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+      const pilHousingGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.14, 12);
+      const pilHousingMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.45,
+        metalness: 0.75,
+      });
+      const pilLensGeo = new THREE.SphereGeometry(0.13, 12, 10);
+      const pilHaloGeo = new THREE.SphereGeometry(0.24, 12, 10);
+
+      // Shared sharp-blink Red & Yellow LED glass beacon materials + steady reflective stripe band
+      const pilRedYellowBandMat = new THREE.MeshStandardMaterial({
+        map: redYellowHazardTex,
+        emissive: 0x3f1208,
+        emissiveIntensity: 0.14,
+        roughness: 0.36,
+        metalness: 0.18,
+      });
+      const pilRedLensMat = new THREE.MeshStandardMaterial({
+        color: 0xff3b3b,
+        emissive: 0xff1e1e,
+        emissiveIntensity: 4.5,
+        roughness: 0.1,
+        metalness: 0.05,
+        fog: false,
+      });
+      const pilYellowLensMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfacc15,
+        emissiveIntensity: 4.5,
+        roughness: 0.1,
+        metalness: 0.05,
+        fog: false,
+      });
+      const pilRedHaloMat = new THREE.MeshBasicMaterial({
+        color: 0xff2a2a,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
+      const pilYellowHaloMat = new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        fog: false,
+      });
 
       const buildConcretePillar = (xPos: number) => {
         const g = new THREE.Group();
@@ -554,13 +791,30 @@ export const BallRushGame: React.FC = () => {
         collar.position.y = 0.67;
         const shaft = new THREE.Mesh(pilShaftGeo, concreteMat);
         shaft.position.y = 2.68;
-        const band = new THREE.Mesh(pilBandGeo, lowStripeMat);
-        band.position.y = 1.18;
+        // Red & Yellow reflective warning bands wrapping lower & upper concrete column
+        const bandLow = new THREE.Mesh(pilBandLowGeo, pilRedYellowBandMat);
+        bandLow.position.y = 1.25;
+        const bandHigh = new THREE.Mesh(pilBandHighGeo, pilRedYellowBandMat);
+        bandHigh.position.y = 3.55;
         const crown = new THREE.Mesh(pilCrownGeo, concreteBaseMat);
         crown.position.y = 4.66;
-        const lamp = new THREE.Mesh(pilLampGeo, pilLampMat);
-        lamp.position.y = 4.86;
-        g.add(plinth, collar, shaft, band, crown, lamp);
+
+        // Realistic dual Red & Yellow glass hazard beacon housings with glowing bloom halos
+        const hRed = new THREE.Mesh(pilHousingGeo, pilHousingMat);
+        hRed.position.set(-0.22, 4.86, 0);
+        const lRed = new THREE.Mesh(pilLensGeo, pilRedLensMat);
+        lRed.position.set(-0.22, 4.95, 0);
+        const haloRed = new THREE.Mesh(pilHaloGeo, pilRedHaloMat);
+        haloRed.position.set(-0.22, 4.95, 0);
+
+        const hYel = new THREE.Mesh(pilHousingGeo, pilHousingMat);
+        hYel.position.set(0.22, 4.86, 0);
+        const lYel = new THREE.Mesh(pilLensGeo, pilYellowLensMat);
+        lYel.position.set(0.22, 4.95, 0);
+        const haloYel = new THREE.Mesh(pilHaloGeo, pilYellowHaloMat);
+        haloYel.position.set(0.22, 4.95, 0);
+
+        g.add(plinth, collar, shaft, bandLow, bandHigh, crown, hRed, lRed, haloRed, hYel, lYel, haloYel);
         g.position.set(xPos, -0.35, 0);
         return g;
       };
@@ -573,64 +827,118 @@ export const BallRushGame: React.FC = () => {
         pillars.push(pair);
       }
 
-      // PBR Hero 3D Ball with Subsurface-Tinted Core + Fresnel Rim Light Shader
+      // Procedural Real-World Carved Granite Stone Sphere (Albedo + Normal + Roughness)
+      const createStoneBallPBR = () => {
+        const s = 128;
+        const height = new Float32Array(s * s);
+        const albedo = new Uint8Array(s * s * 4);
+        const normal = new Uint8Array(s * s * 4);
+        const rough = new Uint8Array(s * s * 4);
+
+        const hash2 = (x: number, y: number) => {
+          const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+          return n - Math.floor(n);
+        };
+        const valueNoise = (x: number, y: number) => {
+          const xi = Math.floor(x);
+          const yi = Math.floor(y);
+          const xf = x - xi;
+          const yf = y - yi;
+          const u = xf * xf * (3 - 2 * xf);
+          const v = yf * yf * (3 - 2 * yf);
+          const a = hash2(xi, yi);
+          const b = hash2(xi + 1, yi);
+          const c = hash2(xi, yi + 1);
+          const d = hash2(xi + 1, yi + 1);
+          return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+        };
+
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const u = x / s;
+            const v = y / s;
+            // Multi-octave granite rock grain + natural dark cracks
+            const n1 = valueNoise(u * 8, v * 8) * 0.5;
+            const n2 = valueNoise(u * 20, v * 20) * 0.3;
+            const n3 = valueNoise(u * 48, v * 48) * 0.2;
+            const speck = hash2(x * 1.7, y * 1.7);
+            const vein = Math.abs(Math.sin((u * 3.1 + n1 * 1.8) * Math.PI * 2));
+            const crack = vein < 0.045 ? -0.35 : 0;
+            height[y * s + x] = Math.max(0, Math.min(1, n1 + n2 + n3 + (speck - 0.5) * 0.16 + crack));
+          }
+        }
+
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const idx = (y * s + x) * 4;
+            const h = height[y * s + x];
+            const speck = hash2(x * 3.1, y * 2.9);
+
+            // Warm weathered granite stone with natural mica/quartz mineral flecks
+            let r = 104 + h * 78;
+            let g = 100 + h * 75;
+            let b = 94 + h * 70;
+            if (speck > 0.94) {
+              r += 32;
+              g += 30;
+              b += 26;
+            } else if (speck < 0.08) {
+              r -= 32;
+              g -= 32;
+              b -= 30;
+            }
+            albedo[idx] = Math.max(30, Math.min(220, Math.round(r)));
+            albedo[idx + 1] = Math.max(30, Math.min(218, Math.round(g)));
+            albedo[idx + 2] = Math.max(30, Math.min(212, Math.round(b)));
+            albedo[idx + 3] = 255;
+
+            const hL = height[y * s + ((x - 1 + s) % s)];
+            const hR = height[y * s + ((x + 1) % s)];
+            const hD = height[((y - 1 + s) % s) * s + x];
+            const hU = height[((y + 1) % s) * s + x];
+            const nx = (hL - hR) * 3.4;
+            const ny = (hD - hU) * 3.4;
+            const nz = 1.0;
+            const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+            normal[idx] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+            normal[idx + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+            normal[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+            normal[idx + 3] = 255;
+
+            const rv = Math.round((0.72 + (1 - h) * 0.24) * 255);
+            rough[idx] = rv;
+            rough[idx + 1] = rv;
+            rough[idx + 2] = rv;
+            rough[idx + 3] = 255;
+          }
+        }
+
+        const makeTex = (buf: Uint8Array) => {
+          const t = new THREE.DataTexture(buf, s, s, THREE.RGBAFormat);
+          t.wrapS = THREE.RepeatWrapping;
+          t.wrapT = THREE.RepeatWrapping;
+          t.needsUpdate = true;
+          return t;
+        };
+        return { map: makeTex(albedo), normalMap: makeTex(normal), roughnessMap: makeTex(rough) };
+      };
+
+      const stonePBR = createStoneBallPBR();
+
+      // Pure Real-World Rolling Granite Stone Ball (No cartoon rings or halos!)
       const ballGroup = new THREE.Group();
       const ballMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(BALL_R, 24, 20),
+        new THREE.SphereGeometry(BALL_R, 32, 26),
         new THREE.MeshStandardMaterial({
-          color: 0xff3b5c,
-          emissive: 0x450a18,
-          emissiveIntensity: 0.45,
-          roughness: 0.2,
-          metalness: 0.22,
+          map: stonePBR.map,
+          normalMap: stonePBR.normalMap,
+          normalScale: new THREE.Vector2(1.35, 1.35),
+          roughnessMap: stonePBR.roughnessMap,
+          roughness: 0.88,
+          metalness: 0.04,
         })
       );
-      const fresnelRimMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uRimColor: { value: new THREE.Color(0x38bdf8) },
-          uPower: { value: 2.6 },
-        },
-        vertexShader: `
-          varying vec3 vNormal;
-          varying vec3 vViewPos;
-          void main() {
-            vNormal = normalize(normalMatrix * normal);
-            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-            vViewPos = -mvPos.xyz;
-            gl_Position = projectionMatrix * mvPos;
-          }
-        `,
-        fragmentShader: `
-          uniform vec3 uRimColor;
-          uniform float uPower;
-          varying vec3 vNormal;
-          varying vec3 vViewPos;
-          void main() {
-            float ndv = max(dot(normalize(vNormal), normalize(vViewPos)), 0.0);
-            float rim = pow(1.0 - ndv, uPower);
-            gl_FragColor = vec4(uRimColor, rim * 0.72);
-          }
-        `,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const rimShell = new THREE.Mesh(
-        new THREE.SphereGeometry(BALL_R * 1.055, 22, 18),
-        fresnelRimMat
-      );
-      const stripeGeo3D = new THREE.TorusGeometry(BALL_R * 0.99, 0.055, 8, 20);
-      const stripeMat3D = new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        emissive: 0x713f12,
-        emissiveIntensity: 0.4,
-        roughness: 0.25,
-        metalness: 0.7,
-      });
-      const ring1 = new THREE.Mesh(stripeGeo3D, stripeMat3D);
-      ring1.rotation.y = Math.PI / 2;
-      const ring2 = new THREE.Mesh(stripeGeo3D, stripeMat3D);
-      ballGroup.add(ballMesh, rimShell, ring1, ring2);
+      ballGroup.add(ballMesh);
       ballGroup.position.set(0, BALL_R, 0);
       scene.add(ballGroup);
 
@@ -669,19 +977,80 @@ export const BallRushGame: React.FC = () => {
       const highStripeGeo = new THREE.BoxGeometry(1.46, 0.28, 0.68);
       const beaconGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.14, 10);
 
-      const coinRimGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 16);
-      const coinRimMat = new THREE.MeshPhongMaterial({
+      // Procedural Minted Gold Bullion Coin Face (Albedo + Normal Relief Map)
+      const createCoinPBRMaps = () => {
+        const s = 64;
+        const height = new Float32Array(s * s);
+        const albedo = new Uint8Array(s * s * 4);
+        const normal = new Uint8Array(s * s * 4);
+
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const dx = (x / (s - 1)) * 2 - 1;
+            const dy = (y / (s - 1)) * 2 - 1;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const angle = Math.atan2(dy, dx);
+            // Outer milled rim + recessed coin field + embossed star relief
+            const outerRim = dist > 0.78 && dist < 0.96 ? 0.9 : 0;
+            const innerRing = Math.abs(dist - 0.68) < 0.04 ? 0.72 : 0;
+            const starLim = 0.26 + 0.2 * Math.cos(5 * (angle - Math.PI / 2));
+            const star = dist < starLim ? 0.95 : 0;
+            const brush = Math.sin(angle * 48) * 0.04;
+            height[y * s + x] = Math.max(0.15, Math.max(outerRim, innerRing, star) + brush);
+          }
+        }
+
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const idx = (y * s + x) * 4;
+            const h = height[y * s + x];
+            // Rich 24k minted gold albedo with recessed darker antique patina
+            albedo[idx] = Math.round(205 + h * 50);
+            albedo[idx + 1] = Math.round(150 + h * 72);
+            albedo[idx + 2] = Math.round(22 + h * 58);
+            albedo[idx + 3] = 255;
+
+            const hL = height[y * s + ((x - 1 + s) % s)];
+            const hR = height[y * s + ((x + 1) % s)];
+            const hD = height[((y - 1 + s) % s) * s + x];
+            const hU = height[((y + 1) % s) * s + x];
+            let nx = (hL - hR) * 3.0;
+            let ny = (hD - hU) * 3.0;
+            let nz = 1.0;
+            const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+            normal[idx] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+            normal[idx + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+            normal[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+            normal[idx + 3] = 255;
+          }
+        }
+
+        const makeTex = (buf: Uint8Array) => {
+          const t = new THREE.DataTexture(buf, s, s, THREE.RGBAFormat);
+          t.needsUpdate = true;
+          return t;
+        };
+        return { map: makeTex(albedo), normalMap: makeTex(normal) };
+      };
+
+      const coinPBR = createCoinPBRMaps();
+      const coinRimGeo = new THREE.TorusGeometry(0.31, 0.022, 10, 32);
+      const coinRimMat = new THREE.MeshStandardMaterial({
         color: 0xfde047,
-        emissive: 0x422006,
-        specular: 0xffffff,
-        shininess: 130,
+        emissive: 0x451a03,
+        emissiveIntensity: 0.18,
+        roughness: 0.18,
+        metalness: 0.96,
       });
-      const coinFaceGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.065, 16);
-      const coinFaceMat = new THREE.MeshPhongMaterial({
-        color: 0xf59e0b,
+      const coinFaceGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.052, 32);
+      const coinFaceMat = new THREE.MeshStandardMaterial({
+        map: coinPBR.map,
+        normalMap: coinPBR.normalMap,
+        normalScale: new THREE.Vector2(1.4, 1.4),
         emissive: 0x3b1d04,
-        specular: 0xfef08a,
-        shininess: 100,
+        emissiveIntensity: 0.14,
+        roughness: 0.24,
+        metalness: 0.9,
       });
 
       // Pre-allocated Object Pools (Zero scene.add/remove during gameplay = zero GC lag)
@@ -835,9 +1204,25 @@ export const BallRushGame: React.FC = () => {
         const t = elapsed;
         const s = simRef.current;
 
-        // Animate scrolling water caustics & planar reflection shimmer along the deck
+        // Animate scrolling wet-road sheen, endless ocean, & blinking Red/Yellow pillar beacons
         pbr.causticsMap.offset.y = -t * 0.22;
         pbr.causticsMap.offset.x = Math.sin(t * 0.55) * 0.08;
+        oceanUniforms.uTime.value = t;
+        oceanUniforms.uPlayerZ.value = s.z;
+        oceanMesh.position.z = s.z - 65;
+
+        // Sharp crisp highway LED double-strobe (ONLY the glass lens blinks ON/OFF cleanly!)
+        const cycle = t % 1.2;
+        const redOn = (cycle >= 0.0 && cycle < 0.12) || (cycle >= 0.22 && cycle < 0.34);
+        const yellowOn = (cycle >= 0.6 && cycle < 0.72) || (cycle >= 0.82 && cycle < 0.94);
+
+        pilRedLensMat.emissiveIntensity = redOn ? 4.8 : 0.08;
+        pilRedLensMat.color.setHex(redOn ? 0xff3b3b : 0x450a0a);
+        pilRedHaloMat.opacity = redOn ? 0.62 : 0.0;
+
+        pilYellowLensMat.emissiveIntensity = yellowOn ? 4.8 : 0.08;
+        pilYellowLensMat.color.setHex(yellowOn ? 0xfef08a : 0x422006);
+        pilYellowHaloMat.opacity = yellowOn ? 0.62 : 0.0;
 
         if (s.playing) {
           // Faster continuous speed scaling with delta-time
@@ -853,6 +1238,11 @@ export const BallRushGame: React.FC = () => {
           s.y += s.vy * dt;
           s.vy -= 0.017 * dt;
           if (s.y <= BALL_R) {
+            if (s.vy < -0.09) {
+              const impactStrength = Math.min(1, Math.abs(s.vy) / 0.36);
+              playStoneThud(impactStrength);
+              crashShake = Math.max(crashShake, impactStrength * 0.14);
+            }
             s.y = BALL_R;
             s.vy = 0;
           }
@@ -1030,6 +1420,11 @@ export const BallRushGame: React.FC = () => {
           }
         }
 
+        if (crashShake > 0.004) {
+          crashShake *= 0.82;
+        } else {
+          crashShake = 0;
+        }
         const shakeOffsetX = crashShake > 0 ? (Math.random() - 0.5) * crashShake : 0;
         const shakeOffsetY = crashShake > 0 ? (Math.random() - 0.5) * crashShake * 0.7 : 0;
         camera.position.set(s.x * 0.45 + shakeOffsetX, 3.25 + shakeOffsetY, s.z + 6.4);
@@ -1117,34 +1512,36 @@ export const BallRushGame: React.FC = () => {
 
       {/* Floating Transparent HUD Overlay */}
       <SafeAreaView pointerEvents="box-none" style={styles.overlaySafe}>
-        <GameHUD
-          title="Ball Rush 3D"
-          levelLabel={`INFINITE • ${speedMult.toFixed(1)}x`}
-          score={score}
-          accentColor={Colors.electricBlue}
-          onPause={() => {
-            simRef.current.playing = false;
-            setOverlay({ visible: true, mode: 'paused' });
-          }}
-          onRestart={() => resetRun(false)}
-        />
+        <View pointerEvents="box-none">
+          <GameHUD
+            title="Ball Rush 3D"
+            levelLabel={`INFINITE • ${speedMult.toFixed(1)}x`}
+            score={score}
+            accentColor={Colors.electricBlue}
+            onPause={() => {
+              simRef.current.playing = false;
+              setOverlay({ visible: true, mode: 'paused' });
+            }}
+            onRestart={() => resetRun(false)}
+          />
 
-        {/* Telemetry Card: Distance, Speed & Realistic Coins */}
-        <View pointerEvents="none" style={[styles.telemetryCard, Shadows.card]}>
-          <View style={styles.metricChip}>
-            <Text style={styles.metricLabel}>DIST</Text>
-            <Text style={styles.metricVal}>{distanceM}m</Text>
+          {/* Compact Telemetry Bar tucked neatly under the top HUD */}
+          <View pointerEvents="none" style={[styles.telemetryCard, Shadows.card]}>
+            <View style={styles.metricChip}>
+              <Text style={styles.metricLabel}>DIST</Text>
+              <Text style={styles.metricVal}>{distanceM}m</Text>
+            </View>
+            <View style={styles.metricChip}>
+              <Text style={styles.metricLabel}>SPEED</Text>
+              <Text style={[styles.metricVal, { color: Colors.orange }]}>
+                {speedMult.toFixed(1)}x
+              </Text>
+            </View>
+            <Animated.View style={[styles.coinPill, coinPillAnimStyle]}>
+              <RealisticCoinIcon size={18} />
+              <Text style={styles.coinText}>{coinsRun}</Text>
+            </Animated.View>
           </View>
-          <View style={styles.metricChip}>
-            <Text style={styles.metricLabel}>SPEED</Text>
-            <Text style={[styles.metricVal, { color: Colors.orange }]}>
-              {speedMult.toFixed(1)}x
-            </Text>
-          </View>
-          <Animated.View style={[styles.coinPill, coinPillAnimStyle]}>
-            <RealisticCoinIcon size={20} />
-            <Text style={styles.coinText}>{coinsRun}</Text>
-          </Animated.View>
         </View>
 
         <View pointerEvents="none" style={styles.bottomHintWrap}>
@@ -1226,14 +1623,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.sm,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    marginHorizontal: Spacing.md,
+    marginTop: 4,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radii.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.borderSubtle,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
   },
   metricChip: {
     flexDirection: 'row',
@@ -1242,12 +1639,12 @@ const styles = StyleSheet.create({
   },
   metricLabel: {
     ...Typography.badge,
-    color: Colors.textSecondary,
+    color: '#CBD5E1',
     fontSize: 10,
   },
   metricVal: {
     ...Typography.caption,
-    color: Colors.electricBlue,
+    color: '#38BDF8',
     fontWeight: '800',
     fontSize: 13,
   },
