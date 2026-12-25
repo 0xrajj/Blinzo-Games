@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { ArrowEscapeGame } from '@/games/arrowEscape/ArrowEscapeGame';
+import { ArrowOutGame } from '@/games/arrowOut/ArrowOutGame';
 import { BallRushGame } from '@/games/ballRush/BallRushGame';
 import { BarrierDashGame } from '@/games/barrierDash/BarrierDashGame';
 import { BrickBreakerGame } from '@/games/brickBreaker/BrickBreakerGame';
@@ -47,6 +48,8 @@ export default function GameLaunchRoute() {
   switch (validId) {
     case 'arrowEscape':
       return <ArrowEscapeGame />;
+    case 'arrowOut':
+      return <ArrowOutGame />;
     case 'perfectStack':
       return <PerfectStackGame />;
     case 'colorSwitch':

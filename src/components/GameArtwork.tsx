@@ -36,6 +36,44 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
         </Svg>
       );
 
+    case 'arrowOut':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#FFFFFF" />
+          {/* 3 tiny red hearts */}
+          <Circle cx={28} cy={19} r={3.2} fill="#FF4D6D" />
+          <Circle cx={40} cy={19} r={3.2} fill="#FF4D6D" />
+          <Circle cx={52} cy={19} r={3.2} fill="#FF4D6D" />
+          {/* Winding dark navy maze arrows */}
+          <Path
+            d="M20 34 L46 34 L46 46 L58 46"
+            stroke="#1E293B"
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <Path d="M54 41 L61 46 L54 51 Z" fill="#1E293B" />
+          <Path
+            d="M60 32 L34 32 L34 58 L22 58"
+            stroke="#0EA5E9"
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+          <Path d="M26 53 L19 58 L26 63 Z" fill="#0EA5E9" />
+          <Path
+            d="M22 44 L22 50 M42 56 L58 56"
+            stroke="#1E293B"
+            strokeWidth={3.5}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <Path d="M54 52 L61 56 L54 60 Z" fill="#1E293B" />
+        </Svg>
+      );
+
     case 'twoHands':
       return (
         <Svg width={size} height={size} viewBox="0 0 80 80">

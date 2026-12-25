@@ -1,0 +1,1111 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  GestureResponderEvent,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Circle, G, Line, Path, Polygon } from 'react-native-svg';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { ConfettiBurst } from '@/components/game/ConfettiBurst';
+import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
+import { useBlinzo } from '@/context/BlinzoContext';
+import { AudioService } from '@/services/audio/audioService';
+import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import {
+  ArrowDir,
+  ArrowEntity,
+  DIR_DELTA,
+  findBlocker,
+  getArrowOutLevel,
+  TOTAL_ARROW_OUT_LEVELS,
+} from './levels';
+
+const MAX_LIVES = 3;
+
+interface FlyingExit {
+  arrow: ArrowEntity;
+  progress: number; // 0..1
+}
+
+interface CollisionBump {
+  arrowId: string;
+  blockerId: string;
+  dir: ArrowDir;
+  hitPoint: { r: number; c: number };
+  stepsToHit: number;
+  progress: number; // 0..1..0
+}
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+/**
+ * Samples a continuous slice [startS, endS] along a polyline track (in pixel space).
+ * Returns the SVG path string plus head position and unit tangent direction.
+ */
+function samplePolylineSlice(
+  track: Point2D[],
+  startS: number,
+  endS: number
+): { d: string; head: Point2D; ux: number; uy: number } | null {
+  if (track.length < 2 || endS <= startS + 0.5) return null;
+
+  const cum: number[] = [0];
+  for (let i = 1; i < track.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(track[i].x - track[i - 1].x, track[i].y - track[i - 1].y));
+  }
+  const total = cum[cum.length - 1];
+  const s0 = Math.max(0, Math.min(total, startS));
+  const s1 = Math.max(s0, Math.min(total, endS));
+  if (s1 <= s0 + 0.5) return null;
+
+  const interpAt = (s: number): { pt: Point2D; segIdx: number } => {
+    for (let i = 1; i < cum.length; i++) {
+      if (s <= cum[i] || i === cum.length - 1) {
+        const segLen = Math.max(1e-5, cum[i] - cum[i - 1]);
+        const t = Math.max(0, Math.min(1, (s - cum[i - 1]) / segLen));
+        return {
+          pt: {
+            x: track[i - 1].x + (track[i].x - track[i - 1].x) * t,
+            y: track[i - 1].y + (track[i].y - track[i - 1].y) * t,
+          },
+          segIdx: i - 1,
+        };
+      }
+    }
+    return { pt: track[track.length - 1], segIdx: track.length - 2 };
+  };
+
+  const a = interpAt(s0);
+  const b = interpAt(s1);
+  const pts: Point2D[] = [a.pt];
+  for (let i = a.segIdx + 1; i <= b.segIdx; i++) {
+    if (cum[i] > s0 + 0.1 && cum[i] < s1 - 0.1) {
+      pts.push(track[i]);
+    }
+  }
+  pts.push(b.pt);
+
+  const d = pts
+    .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
+
+  const prev = pts[pts.length - 2];
+  const head = pts[pts.length - 1];
+  const dx = head.x - prev.x;
+  const dy = head.y - prev.y;
+  const len = Math.max(1e-5, Math.hypot(dx, dy));
+
+  return { d, head, ux: dx / len, uy: dy / len };
+}
+
+function buildArrowHeadFromTangent(
+  head: Point2D,
+  ux: number,
+  uy: number,
+  cellSize: number
+): string {
+  const nx = -uy;
+  const ny = ux;
+  const tip = Math.max(5.5, cellSize * 0.36);
+  const halfBase = Math.max(3.6, cellSize * 0.24);
+  const back = Math.max(2, cellSize * 0.08);
+
+  const p1x = head.x + ux * tip;
+  const p1y = head.y + uy * tip;
+  const p2x = head.x - ux * back + nx * halfBase;
+  const p2y = head.y - uy * back + ny * halfBase;
+  const p3x = head.x - ux * back - nx * halfBase;
+  const p3y = head.y - uy * back - ny * halfBase;
+
+  return `${p1x.toFixed(1)},${p1y.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)} ${p3x.toFixed(1)},${p3y.toFixed(1)}`;
+}
+
+function buildExtendedTrack(
+  cells: ArrowEntity['cells'],
+  dir: ArrowDir,
+  extraPx: number,
+  cellSize: number,
+  offsetX: number,
+  offsetY: number
+): { track: Point2D[]; bodyLen: number } {
+  const track: Point2D[] = cells.map((pt) => ({
+    x: offsetX + (pt.c + 0.5) * cellSize,
+    y: offsetY + (pt.r + 0.5) * cellSize,
+  }));
+  let bodyLen = 0;
+  for (let i = 1; i < track.length; i++) {
+    bodyLen += Math.hypot(track[i].x - track[i - 1].x, track[i].y - track[i - 1].y);
+  }
+  const head = track[track.length - 1];
+  const d = DIR_DELTA[dir];
+  track.push({
+    x: head.x + d.c * extraPx,
+    y: head.y + d.r * extraPx,
+  });
+  return { track, bodyLen };
+}
+
+function buildPolylinePath(
+  cells: ArrowEntity['cells'],
+  cellSize: number,
+  offsetX: number,
+  offsetY: number
+): string {
+  if (cells.length === 0) return '';
+  return cells
+    .map((pt, idx) => {
+      const x = offsetX + (pt.c + 0.5) * cellSize;
+      const y = offsetY + (pt.r + 0.5) * cellSize;
+      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function buildArrowHeadPoints(
+  head: { r: number; c: number },
+  dir: ArrowDir,
+  cellSize: number,
+  offsetX: number,
+  offsetY: number
+): string {
+  const cx = offsetX + (head.c + 0.5) * cellSize;
+  const cy = offsetY + (head.r + 0.5) * cellSize;
+  const tip = Math.max(5.5, cellSize * 0.36);
+  const halfBase = Math.max(3.6, cellSize * 0.24);
+  const back = Math.max(2, cellSize * 0.08);
+
+  switch (dir) {
+    case 'R':
+      return `${cx + tip},${cy} ${cx - back},${cy - halfBase} ${cx - back},${cy + halfBase}`;
+    case 'L':
+      return `${cx - tip},${cy} ${cx + back},${cy - halfBase} ${cx + back},${cy + halfBase}`;
+    case 'D':
+      return `${cx},${cy + tip} ${cx - halfBase},${cy - back} ${cx + halfBase},${cy - back}`;
+    case 'U':
+      return `${cx},${cy - tip} ${cx - halfBase},${cy + back} ${cx + halfBase},${cy + back}`;
+  }
+}
+
+/** Distance from point (px, py) to line segment (x1, y1)-(x2, y2). */
+function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export const ArrowOutGame: React.FC = () => {
+  const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const { gameProgress, recordGameResult } = useBlinzo();
+  const unlockedLevel = Math.min(
+    TOTAL_ARROW_OUT_LEVELS,
+    Math.max(1, gameProgress.arrowOut?.unlockedLevel ?? 1)
+  );
+
+  const [levelNum, setLevelNum] = useState(1);
+  const levelData = useMemo(() => getArrowOutLevel(levelNum), [levelNum]);
+
+  const [remaining, setRemaining] = useState<ArrowEntity[]>(() => levelData.arrows);
+  const [lives, setLives] = useState(MAX_LIVES);
+  const [flyingExits, setFlyingExits] = useState<FlyingExit[]>([]);
+  const [bump, setBump] = useState<CollisionBump | null>(null);
+  const [hintId, setHintId] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [overlay, setOverlay] = useState<{
+    visible: boolean;
+    mode: OverlayMode;
+    title?: string;
+    subtitle?: string;
+    score?: number;
+    coinsEarned?: number;
+    stars?: number;
+  }>({ visible: false, mode: 'paused' });
+
+  const shakeX = useSharedValue(0);
+  const zoomScale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const panX = useSharedValue(0);
+  const panY = useSharedValue(0);
+  const savedPanX = useSharedValue(0);
+  const savedPanY = useSharedValue(0);
+  const [zoomLabel, setZoomLabel] = useState(1);
+
+  const shakeStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: shakeX.value + panX.value },
+      { translateY: panY.value },
+      { scale: zoomScale.value },
+    ],
+  }));
+
+  const resetZoom = useCallback(() => {
+    zoomScale.value = withSpring(1, { damping: 18, stiffness: 280 });
+    savedScale.value = 1;
+    panX.value = withSpring(0, { damping: 18, stiffness: 280 });
+    panY.value = withSpring(0, { damping: 18, stiffness: 280 });
+    savedPanX.value = 0;
+    savedPanY.value = 0;
+    setZoomLabel(1);
+  }, [panX, panY, savedPanX, savedPanY, savedScale, zoomScale]);
+
+  const applyZoomStep = useCallback(
+    (delta: number) => {
+      const next = Math.max(1, Math.min(3, Math.round((zoomLabel + delta) * 2) / 2));
+      zoomScale.value = withSpring(next, { damping: 18, stiffness: 300 });
+      savedScale.value = next;
+      if (next <= 1.01) {
+        panX.value = withSpring(0, { damping: 18, stiffness: 280 });
+        panY.value = withSpring(0, { damping: 18, stiffness: 280 });
+        savedPanX.value = 0;
+        savedPanY.value = 0;
+      }
+      setZoomLabel(next);
+      AudioService.playEffect('tap');
+    },
+    [panX, panY, savedPanX, savedPanY, savedScale, zoomLabel, zoomScale]
+  );
+
+  const rafIdsRef = useRef<number[]>([]);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remainingRef = useRef(remaining);
+  remainingRef.current = remaining;
+  const livesRef = useRef(lives);
+  livesRef.current = lives;
+
+  const stopAllAnims = useCallback(() => {
+    for (const id of rafIdsRef.current) cancelAnimationFrame(id);
+    rafIdsRef.current = [];
+    if (hintTimerRef.current) {
+      clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => stopAllAnims();
+  }, [stopAllAnims]);
+
+  const loadLevel = useCallback(
+    (num: number) => {
+      stopAllAnims();
+      const clamped = Math.max(1, Math.min(TOTAL_ARROW_OUT_LEVELS, num));
+      const data = getArrowOutLevel(clamped);
+      setLevelNum(clamped);
+      setRemaining(data.arrows);
+      setLives(MAX_LIVES);
+      setFlyingExits([]);
+      setBump(null);
+      setHintId(null);
+      setShowConfetti(false);
+      setOverlay({ visible: false, mode: 'paused' });
+      resetZoom();
+    },
+    [resetZoom, stopAllAnims]
+  );
+
+  // Board geometry
+  const canvasSize = Math.min(width - 24, height - 210, 420);
+  const cellSize = canvasSize / Math.max(levelData.rows, levelData.cols);
+  const boardW = cellSize * levelData.cols;
+  const boardH = cellSize * levelData.rows;
+  const offsetX = (canvasSize - boardW) / 2;
+  const offsetY = (canvasSize - boardH) / 2;
+  const strokeW = Math.max(2.0, Math.min(3.6, cellSize * 0.16));
+
+  // Pre-compute static SVG geometry for every arrow once per level/size for ultra-smooth frames
+  const arrowGeomMap = useMemo(() => {
+    const map = new Map<string, { pathD: string; headPts: string }>();
+    for (const arrow of levelData.arrows) {
+      const head = arrow.cells[arrow.cells.length - 1];
+      map.set(arrow.id, {
+        pathD: buildPolylinePath(arrow.cells, cellSize, offsetX, offsetY),
+        headPts: buildArrowHeadPoints(head, arrow.dir, cellSize, offsetX, offsetY),
+      });
+    }
+    return map;
+  }, [cellSize, levelData.arrows, offsetX, offsetY]);
+
+  // Smooth UI-thread Pinch-to-Zoom + Pan gestures
+  const composedGesture = useMemo(() => {
+    const pinch = Gesture.Pinch()
+      .onUpdate((e) => {
+        'worklet';
+        const next = Math.max(1, Math.min(3, savedScale.value * e.scale));
+        zoomScale.value = next;
+      })
+      .onEnd(() => {
+        'worklet';
+        savedScale.value = zoomScale.value;
+        if (zoomScale.value <= 1.05) {
+          zoomScale.value = withSpring(1, { damping: 18, stiffness: 280 });
+          savedScale.value = 1;
+          panX.value = withSpring(0, { damping: 18, stiffness: 280 });
+          panY.value = withSpring(0, { damping: 18, stiffness: 280 });
+          savedPanX.value = 0;
+          savedPanY.value = 0;
+        }
+      });
+
+    const pan = Gesture.Pan()
+      .minDistance(6)
+      .onUpdate((e) => {
+        'worklet';
+        if (zoomScale.value <= 1.02) return;
+        const maxPan = ((zoomScale.value - 1) * canvasSize) / 2;
+        panX.value = Math.max(-maxPan, Math.min(maxPan, savedPanX.value + e.translationX));
+        panY.value = Math.max(-maxPan, Math.min(maxPan, savedPanY.value + e.translationY));
+      })
+      .onEnd(() => {
+        'worklet';
+        savedPanX.value = panX.value;
+        savedPanY.value = panY.value;
+      });
+
+    return Gesture.Simultaneous(pinch, pan);
+  }, [canvasSize, panX, panY, savedPanX, savedPanY, savedScale, zoomScale]);
+
+  const triggerBoardShake = useCallback(() => {
+    shakeX.value = withSequence(
+      withTiming(-7, { duration: 40 }),
+      withTiming(7, { duration: 45 }),
+      withTiming(-5, { duration: 45 }),
+      withTiming(4, { duration: 45 }),
+      withTiming(0, { duration: 45 })
+    );
+  }, [shakeX]);
+
+  const animateArrowExit = useCallback(
+    (arrow: ArrowEntity, onDone?: () => void) => {
+      const startTime = Date.now();
+      const duration = Math.min(720, 420 + arrow.cells.length * 28);
+
+      setFlyingExits((prev) => [...prev, { arrow, progress: 0 }]);
+
+      const tick = () => {
+        const t = Math.min(1, (Date.now() - startTime) / duration);
+        // Smooth snake acceleration curving from tail to head until completely off-board
+        const eased = Math.pow(t, 1.25);
+        setFlyingExits((prev) =>
+          prev.map((item) =>
+            item.arrow.id === arrow.id ? { ...item, progress: eased } : item
+          )
+        );
+        if (t < 1) {
+          const raf = requestAnimationFrame(tick);
+          rafIdsRef.current.push(raf);
+        } else {
+          setFlyingExits((prev) => prev.filter((item) => item.arrow.id !== arrow.id));
+          onDone?.();
+        }
+      };
+
+      const raf = requestAnimationFrame(tick);
+      rafIdsRef.current.push(raf);
+    },
+    []
+  );
+
+  const animateCollisionBump = useCallback(
+    (
+      arrowId: string,
+      blockerId: string,
+      dir: ArrowDir,
+      hitPoint: { r: number; c: number },
+      stepsToHit: number
+    ) => {
+      const startTime = Date.now();
+      const duration = 360;
+
+      const tick = () => {
+        const t = Math.min(1, (Date.now() - startTime) / duration);
+        // Slide forward cleanly into blocker, briefly hold impact, then pull back
+        const pulse =
+          t < 0.38
+            ? t / 0.38
+            : t < 0.52
+              ? 1
+              : 1 - (t - 0.52) / 0.48;
+        setBump({ arrowId, blockerId, dir, hitPoint, stepsToHit, progress: pulse });
+        if (t < 1) {
+          const raf = requestAnimationFrame(tick);
+          rafIdsRef.current.push(raf);
+        } else {
+          setBump(null);
+        }
+      };
+
+      const raf = requestAnimationFrame(tick);
+      rafIdsRef.current.push(raf);
+    },
+    []
+  );
+
+  const handleArrowTap = useCallback(
+    (arrow: ArrowEntity) => {
+      if (overlay.visible || bump) return;
+
+      const blocker = findBlocker(
+        arrow,
+        remainingRef.current,
+        levelData.rows,
+        levelData.cols
+      );
+
+      if (blocker) {
+        // Blocked! Remove 1 life and bump visibly against the blocker
+        AudioService.playEffect('gameover');
+        void AudioService.playHaptic('error');
+        triggerBoardShake();
+        animateCollisionBump(
+          arrow.id,
+          blocker.blockerId,
+          arrow.dir,
+          blocker.hitPoint,
+          blocker.stepsToHit
+        );
+
+        const nextLives = Math.max(0, livesRef.current - 1);
+        setLives(nextLives);
+        setHintId(null);
+
+        if (nextLives === 0) {
+          setTimeout(() => {
+            void recordGameResult({
+              gameId: 'arrowOut',
+              score: (levelNum - 1) * 100 + (levelData.arrows.length - remainingRef.current.length) * 10,
+              coinsEarned: 0,
+              won: false,
+            });
+            setOverlay({
+              visible: true,
+              mode: 'gameover',
+              title: 'Out of Lives!',
+              subtitle: `You ran out of hearts on Level ${levelNum} (${levelData.shape}). Try again!`,
+              score: (levelData.arrows.length - remainingRef.current.length) * 10,
+            });
+          }, 420);
+        }
+        return;
+      }
+
+      // Clear path! Slide arrow smoothly along its own curve until completely off-board
+      AudioService.playEffect('whoosh');
+      void AudioService.playHaptic('light');
+      setHintId(null);
+
+      const nextRemaining = remainingRef.current.filter((a) => a.id !== arrow.id);
+      setRemaining(nextRemaining);
+
+      if (nextRemaining.length === 0) {
+        // For the last arrow, let it finish exiting completely outside before showing Win!
+        animateArrowExit(arrow, () => {
+          const coinsEarned = 10 + Math.floor(levelNum / 5) * 2 + livesRef.current * 3;
+          const score = levelNum * 100 + livesRef.current * 50;
+          AudioService.playEffect('victory');
+          setShowConfetti(true);
+
+          void recordGameResult({
+            gameId: 'arrowOut',
+            score,
+            coinsEarned,
+            levelCompleted: levelNum,
+            won: true,
+          });
+
+          setTimeout(() => {
+            setOverlay({
+              visible: true,
+              mode: 'victory',
+              title: levelNum >= TOTAL_ARROW_OUT_LEVELS ? 'Master Complete!' : `Level ${levelNum} Clear!`,
+              subtitle:
+                levelNum >= TOTAL_ARROW_OUT_LEVELS
+                  ? 'Amazing! You cleared all 100 Arrow Out levels!'
+                  : `Cleared the ${levelData.shape} maze with ${livesRef.current} ${livesRef.current === 1 ? 'heart' : 'hearts'} left!`,
+              score,
+              coinsEarned,
+              stars: livesRef.current,
+            });
+          }, 160);
+        });
+      } else {
+        animateArrowExit(arrow);
+      }
+    },
+    [
+      animateArrowExit,
+      animateCollisionBump,
+      bump,
+      levelData.arrows.length,
+      levelData.cols,
+      levelData.rows,
+      levelData.shape,
+      levelNum,
+      overlay.visible,
+      recordGameResult,
+      triggerBoardShake,
+    ]
+  );
+
+  const handleBoardPress = useCallback(
+    (e: GestureResponderEvent) => {
+      if (overlay.visible || bump || remaining.length === 0) return;
+      const { locationX, locationY } = e.nativeEvent;
+      const maxHitDist = Math.max(14, cellSize * 0.52);
+
+      let closestArrow: ArrowEntity | null = null;
+      let closestDist = maxHitDist;
+
+      for (const arrow of remaining) {
+        for (let i = 0; i < arrow.cells.length - 1; i++) {
+          const p1 = arrow.cells[i];
+          const p2 = arrow.cells[i + 1];
+          const x1 = offsetX + (p1.c + 0.5) * cellSize;
+          const y1 = offsetY + (p1.r + 0.5) * cellSize;
+          const x2 = offsetX + (p2.c + 0.5) * cellSize;
+          const y2 = offsetY + (p2.r + 0.5) * cellSize;
+          const d = distToSegment(locationX, locationY, x1, y1, x2, y2);
+          if (d < closestDist) {
+            closestDist = d;
+            closestArrow = arrow;
+          }
+        }
+      }
+
+      if (closestArrow) {
+        handleArrowTap(closestArrow);
+      }
+    },
+    [bump, cellSize, handleArrowTap, offsetX, offsetY, overlay.visible, remaining]
+  );
+
+  const handleHint = useCallback(() => {
+    if (overlay.visible || remaining.length === 0) return;
+    const free = remaining.find(
+      (a) => findBlocker(a, remaining, levelData.rows, levelData.cols) === null
+    );
+    if (!free) return;
+    AudioService.playEffect('tap');
+    setHintId(free.id);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => setHintId(null), 1900);
+  }, [levelData.cols, levelData.rows, overlay.visible, remaining]);
+
+  const clearedCount = levelData.arrows.length - remaining.length;
+
+  return (
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safeArea}>
+        {/* Minimalist Top Bar */}
+        <View style={styles.topBar}>
+          <Pressable onPress={() => router.back()} hitSlop={8} style={styles.iconBtn}>
+            <Ionicons name="chevron-back" size={24} color="#1E293B" />
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              AudioService.playEffect('tap');
+              setShowPicker(true);
+            }}
+            style={styles.levelPill}
+          >
+            <Text style={styles.levelText}>
+              LVL {levelNum}
+            </Text>
+            <Text style={styles.shapeText}>• {levelData.shape}</Text>
+            <Ionicons name="chevron-down" size={14} color="#64748B" />
+          </Pressable>
+
+          <View style={styles.rightActions}>
+            <Pressable onPress={handleHint} hitSlop={8} style={styles.iconBtn}>
+              <Ionicons name="bulb-outline" size={21} color="#0EA5E9" />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                loadLevel(levelNum);
+              }}
+              hitSlop={8}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="refresh" size={21} color="#1E293B" />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Centered 3 Red Hearts (Matching Reference Style) */}
+        <View style={styles.heartsRow}>
+          {Array.from({ length: MAX_LIVES }).map((_, idx) => {
+            const active = idx < lives;
+            return (
+              <Ionicons
+                key={idx}
+                name={active ? 'heart' : 'heart-outline'}
+                size={26}
+                color={active ? '#FF4D6D' : '#CBD5E1'}
+              />
+            );
+          })}
+        </View>
+
+        <View style={styles.divider} />
+
+        {/* Center Pure-White Arrow Maze Canvas (Pinch to Zoom & Pan) */}
+        <View style={styles.canvasWrap}>
+          <ConfettiBurst active={showConfetti} />
+
+          <GestureDetector gesture={composedGesture}>
+            <Animated.View style={shakeStyle}>
+              <Pressable
+                onPress={handleBoardPress}
+                style={{ width: canvasSize, height: canvasSize }}
+              >
+                <Svg width={canvasSize} height={canvasSize}>
+                {/* Remaining Arrows */}
+                {remaining.map((arrow) => {
+                  const isBumped = bump?.arrowId === arrow.id;
+                  const isBlocker = bump?.blockerId === arrow.id;
+                  const isHint = hintId === arrow.id;
+
+                  const color = isBumped
+                    ? '#EF4444'
+                    : isBlocker
+                      ? '#FB7185'
+                      : isHint
+                        ? '#0EA5E9'
+                        : '#1E293B';
+
+                  if (isBumped && bump) {
+                    // Slide snake forward along its curve to visibly collide with the blocker
+                    const extraPx = Math.max(4, (bump.stepsToHit - 0.55) * cellSize);
+                    const { track, bodyLen } = buildExtendedTrack(
+                      arrow.cells,
+                      arrow.dir,
+                      extraPx,
+                      cellSize,
+                      offsetX,
+                      offsetY
+                    );
+                    const shift = extraPx * bump.progress;
+                    const sliced = samplePolylineSlice(track, shift, shift + bodyLen);
+                    if (!sliced) return null;
+                    const headPts = buildArrowHeadFromTangent(
+                      sliced.head,
+                      sliced.ux,
+                      sliced.uy,
+                      cellSize
+                    );
+                    return (
+                      <G key={arrow.id}>
+                        <Path
+                          d={sliced.d}
+                          stroke={color}
+                          strokeWidth={strokeW + 1}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                        <Polygon points={headPts} fill={color} />
+                      </G>
+                    );
+                  }
+
+                  const geom = arrowGeomMap.get(arrow.id);
+                  if (!geom) return null;
+
+                  return (
+                    <G key={arrow.id}>
+                      <Path
+                        d={geom.pathD}
+                        stroke={color}
+                        strokeWidth={isHint || isBlocker ? strokeW + 1.1 : strokeW}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                      <Polygon points={geom.headPts} fill={color} />
+                    </G>
+                  );
+                })}
+
+                {/* Collision Impact Spark when two arrows crash */}
+                {bump && bump.progress > 0.35 ? (() => {
+                  const hx = offsetX + (bump.hitPoint.c + 0.5) * cellSize;
+                  const hy = offsetY + (bump.hitPoint.r + 0.5) * cellSize;
+                  const burst = (bump.progress - 0.35) / 0.65;
+                  const r = cellSize * (0.28 + burst * 0.42);
+                  const s = cellSize * (0.24 + burst * 0.48);
+                  return (
+                    <G opacity={Math.max(0, 1 - burst * 0.4)}>
+                      <Circle
+                        cx={hx}
+                        cy={hy}
+                        r={r}
+                        fill="rgba(239, 68, 68, 0.22)"
+                        stroke="#EF4444"
+                        strokeWidth={2}
+                      />
+                      <Line x1={hx - s} y1={hy - s} x2={hx + s} y2={hy + s} stroke="#EF4444" strokeWidth={2.2} strokeLinecap="round" />
+                      <Line x1={hx + s} y1={hy - s} x2={hx - s} y2={hy + s} stroke="#EF4444" strokeWidth={2.2} strokeLinecap="round" />
+                    </G>
+                  );
+                })() : null}
+
+                {/* Exiting Arrows Slithering & Curving Smoothly Off-Board */}
+                {flyingExits.map(({ arrow, progress }) => {
+                  const exitDist = canvasSize * 1.18 + cellSize * 2;
+                  const { track, bodyLen } = buildExtendedTrack(
+                    arrow.cells,
+                    arrow.dir,
+                    exitDist,
+                    cellSize,
+                    offsetX,
+                    offsetY
+                  );
+                  const totalLen = bodyLen + exitDist;
+                  const startS = progress * totalLen;
+                  const endS = Math.min(totalLen, startS + bodyLen);
+                  const sliced = samplePolylineSlice(track, startS, endS);
+                  if (!sliced) return null;
+
+                  const headPts = buildArrowHeadFromTangent(
+                    sliced.head,
+                    sliced.ux,
+                    sliced.uy,
+                    cellSize
+                  );
+
+                  return (
+                    <G key={`fly_${arrow.id}`}>
+                      <Path
+                        d={sliced.d}
+                        stroke="#0EA5E9"
+                        strokeWidth={strokeW + 0.6}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                      <Polygon points={headPts} fill="#0EA5E9" />
+                    </G>
+                  );
+                })}
+              </Svg>
+            </Pressable>
+          </Animated.View>
+          </GestureDetector>
+        </View>
+
+        {/* Minimalist Footer Progress + Zoom Controls */}
+        <View style={styles.footer}>
+          <View style={styles.zoomBar}>
+            <Pressable
+              onPress={() => applyZoomStep(-0.5)}
+              disabled={zoomLabel <= 1}
+              hitSlop={6}
+              style={[styles.zoomBtn, zoomLabel <= 1 && styles.zoomBtnDisabled]}
+            >
+              <Ionicons name="remove" size={16} color="#1E293B" />
+            </Pressable>
+            <Pressable onPress={resetZoom} hitSlop={6} style={styles.zoomResetPill}>
+              <Text style={styles.zoomLabelText}>{zoomLabel.toFixed(1)}x</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => applyZoomStep(0.5)}
+              disabled={zoomLabel >= 3}
+              hitSlop={6}
+              style={[styles.zoomBtn, zoomLabel >= 3 && styles.zoomBtnDisabled]}
+            >
+              <Ionicons name="add" size={16} color="#1E293B" />
+            </Pressable>
+          </View>
+          <Text style={styles.progressText}>
+            {clearedCount} / {levelData.arrows.length} arrows cleared
+          </Text>
+          <Text style={styles.hintCaption}>
+            Pinch or use +/− to zoom • Tap an arrow to slide it out
+          </Text>
+        </View>
+
+        {/* 1–100 Level Selector Modal */}
+        <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setShowPicker(false)}>
+            <Pressable style={[styles.pickerCard, Shadows.floating]} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.pickerHeader}>
+                <Text style={styles.pickerTitle}>Select Level (1–100)</Text>
+                <Pressable onPress={() => setShowPicker(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color="#334155" />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={styles.pickerGrid} showsVerticalScrollIndicator={false}>
+                {Array.from({ length: TOTAL_ARROW_OUT_LEVELS }, (_, i) => i + 1).map((num) => {
+                  const locked = num > unlockedLevel;
+                  const active = num === levelNum;
+                  return (
+                    <Pressable
+                      key={num}
+                      disabled={locked}
+                      onPress={() => {
+                        AudioService.playEffect('tap');
+                        setShowPicker(false);
+                        loadLevel(num);
+                      }}
+                      style={[
+                        styles.levelTile,
+                        active && styles.levelTileActive,
+                        locked && styles.levelTileLocked,
+                      ]}
+                    >
+                      {locked ? (
+                        <Ionicons name="lock-closed" size={14} color="#94A3B8" />
+                      ) : (
+                        <Text style={[styles.levelTileNum, active && styles.levelTileNumActive]}>
+                          {num}
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        <GameOverlayModal
+          visible={overlay.visible}
+          mode={overlay.mode}
+          title={overlay.title ?? 'Arrow Out'}
+          subtitle={overlay.subtitle ?? ''}
+          score={overlay.score}
+          coinsEarned={overlay.coinsEarned}
+          stars={overlay.stars}
+          primaryLabel={
+            overlay.mode === 'victory'
+              ? levelNum < TOTAL_ARROW_OUT_LEVELS
+                ? 'Next Level'
+                : 'Play Again'
+              : 'Retry Level'
+          }
+          onPrimary={() => {
+            if (overlay.mode === 'victory' && levelNum < TOTAL_ARROW_OUT_LEVELS) {
+              loadLevel(levelNum + 1);
+            } else {
+              loadLevel(levelNum);
+            }
+          }}
+          secondaryLabel="Levels"
+          onSecondary={() => {
+            setOverlay((o) => ({ ...o, visible: false }));
+            setShowPicker(true);
+          }}
+          tertiaryLabel="Back to Hub"
+          onTertiary={() => router.back()}
+        />
+      </SafeAreaView>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  safeArea: {
+    flex: 1,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  levelText: {
+    ...Typography.badge,
+    color: '#0F172A',
+    fontSize: 12,
+  },
+  shapeText: {
+    ...Typography.caption,
+    color: '#64748B',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  heartsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  divider: {
+    height: 1.5,
+    backgroundColor: '#F1F5F9',
+    marginHorizontal: Spacing.lg,
+  },
+  canvasWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  footer: {
+    alignItems: 'center',
+    paddingBottom: Spacing.md,
+    paddingTop: Spacing.xs,
+    gap: 4,
+  },
+  zoomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  zoomBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomBtnDisabled: {
+    opacity: 0.4,
+  },
+  zoomResetPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  zoomLabelText: {
+    ...Typography.badge,
+    color: '#334155',
+    fontSize: 11,
+  },
+  progressText: {
+    ...Typography.caption,
+    color: '#334155',
+    fontWeight: '800',
+  },
+  hintCaption: {
+    ...Typography.caption,
+    color: '#94A3B8',
+    fontSize: 11,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.48)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  pickerCard: {
+    width: '100%',
+    maxWidth: 360,
+    maxHeight: '78%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radii.xl,
+    padding: Spacing.lg,
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  pickerTitle: {
+    ...Typography.cardTitle,
+    color: Colors.textPrimary,
+  },
+  pickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+    paddingBottom: Spacing.md,
+  },
+  levelTile: {
+    width: 52,
+    height: 46,
+    borderRadius: Radii.md,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelTileActive: {
+    backgroundColor: '#0EA5E9',
+    borderColor: '#0284C7',
+  },
+  levelTileLocked: {
+    backgroundColor: '#F8FAFC',
+    opacity: 0.65,
+  },
+  levelTileNum: {
+    ...Typography.badge,
+    color: '#1E293B',
+    fontSize: 14,
+  },
+  levelTileNumActive: {
+    color: '#FFFFFF',
+  },
+});

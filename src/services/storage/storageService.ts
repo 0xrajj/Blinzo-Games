@@ -56,6 +56,7 @@ export const DEFAULT_HIGH_SCORES: HighScoreMap = {
   barrierDash: 0,
   unoClassic: 0,
   snakeArena: 0,
+  arrowOut: 0,
 };
 
 const makeDefaultProgress = (gameId: GameId) => ({
@@ -105,6 +106,7 @@ export const createDefaultGameProgress = (): GameProgressMap => ({
   barrierDash: makeDefaultProgress('barrierDash'),
   unoClassic: makeDefaultProgress('unoClassic'),
   snakeArena: makeDefaultProgress('snakeArena'),
+  arrowOut: makeDefaultProgress('arrowOut'),
 });
 
 export const DEFAULT_ACHIEVEMENTS: Achievement[] = [

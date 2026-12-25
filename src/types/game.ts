@@ -34,7 +34,8 @@ export type GameId =
   | 'spinWar2p'
   | 'barrierDash'
   | 'unoClassic'
-  | 'snakeArena';
+  | 'snakeArena'
+  | 'arrowOut';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 

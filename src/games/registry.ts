@@ -24,6 +24,23 @@ export const GAMES_REGISTRY: GameDefinition[] = [
     route: '/game/arrowEscape',
   },
   {
+    id: 'arrowOut',
+    title: 'Arrow Out',
+    tagline: '100 Shaped Arrow Mazes!',
+    description:
+      'Slide tangled arrows out of 100 unique shapes without bumping another arrow. 3 hearts per level!',
+    category: 'Puzzle',
+    difficulty: 'Medium',
+    primaryColor: '#1E293B',
+    secondaryColor: '#0EA5E9',
+    gradientColors: ['#0F172A', '#334155'],
+    accentColor: '#FF4D6D',
+    isFeatured: true,
+    isPopular: true,
+    isKids: true,
+    route: '/game/arrowOut',
+  },
+  {
     id: 'twoHands',
     title: 'Two Hands Challenge',
     tagline: 'Dual-Thumb Reflex Frenzy!',
