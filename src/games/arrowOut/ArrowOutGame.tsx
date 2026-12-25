@@ -21,6 +21,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
@@ -36,6 +37,74 @@ import {
 } from './levels';
 
 const MAX_LIVES = 3;
+const STARS_STORAGE_KEY = 'blinzo.arrowOutStars';
+const REVIVE_COST = 20;
+
+type BoardThemeKey = 'classic' | 'midnight' | 'pastel';
+
+const BOARD_THEMES: Record<
+  BoardThemeKey,
+  {
+    label: string;
+    bg: string;
+    arrow: string;
+    grid: string;
+    divider: string;
+    text: string;
+    subText: string;
+    exit: string;
+    pillBg: string;
+    pillBorder: string;
+  }
+> = {
+  classic: {
+    label: 'Classic',
+    bg: '#FFFFFF',
+    arrow: '#1E293B',
+    grid: '#E2E8F0',
+    divider: '#F1F5F9',
+    text: '#0F172A',
+    subText: '#64748B',
+    exit: '#0EA5E9',
+    pillBg: '#F8FAFC',
+    pillBorder: '#E2E8F0',
+  },
+  midnight: {
+    label: 'Midnight',
+    bg: '#0F172A',
+    arrow: '#E2E8F0',
+    grid: '#1E293B',
+    divider: '#1E293B',
+    text: '#F8FAFC',
+    subText: '#94A3B8',
+    exit: '#38BDF8',
+    pillBg: '#1E293B',
+    pillBorder: '#334155',
+  },
+  pastel: {
+    label: 'Color',
+    bg: '#FFFBF5',
+    arrow: '#1E293B',
+    grid: '#EDE9DF',
+    divider: '#F3EFE6',
+    text: '#1E293B',
+    subText: '#78716C',
+    exit: '#0EA5E9',
+    pillBg: '#FFF7ED',
+    pillBorder: '#FED7AA',
+  },
+};
+
+const PASTEL_ARROW_COLORS = [
+  '#1E293B',
+  '#0369A1',
+  '#047857',
+  '#B45309',
+  '#9D174D',
+  '#4338CA',
+];
+
+const THEME_ORDER: BoardThemeKey[] = ['classic', 'midnight', 'pastel'];
 
 interface FlyingExit {
   arrow: ArrowEntity;
@@ -170,13 +239,33 @@ function buildPolylinePath(
   offsetY: number
 ): string {
   if (cells.length === 0) return '';
-  return cells
-    .map((pt, idx) => {
-      const x = offsetX + (pt.c + 0.5) * cellSize;
-      const y = offsetY + (pt.r + 0.5) * cellSize;
-      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ');
+  const pts = cells.map((pt) => ({
+    x: offsetX + (pt.c + 0.5) * cellSize,
+    y: offsetY + (pt.r + 0.5) * cellSize,
+  }));
+  if (pts.length === 2) {
+    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+  }
+
+  // Smooth rounded quadratic Bézier curves at every 90-degree corner
+  const cornerR = Math.min(cellSize * 0.3, cellSize * 0.45);
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const len1 = Math.max(1e-4, Math.hypot(curr.x - prev.x, curr.y - prev.y));
+    const len2 = Math.max(1e-4, Math.hypot(next.x - curr.x, next.y - curr.y));
+    const r = Math.min(cornerR, len1 * 0.45, len2 * 0.45);
+    const sx = curr.x - ((curr.x - prev.x) / len1) * r;
+    const sy = curr.y - ((curr.y - prev.y) / len1) * r;
+    const ex = curr.x + ((next.x - curr.x) / len2) * r;
+    const ey = curr.y + ((next.y - curr.y) / len2) * r;
+    d += ` L ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+  return d;
 }
 
 function buildArrowHeadPoints(
@@ -225,7 +314,7 @@ function distToSegment(
 export const ArrowOutGame: React.FC = () => {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { gameProgress, recordGameResult } = useBlinzo();
+  const { gameProgress, recordGameResult, coins, addCoins } = useBlinzo();
   const unlockedLevel = Math.min(
     TOTAL_ARROW_OUT_LEVELS,
     Math.max(1, gameProgress.arrowOut?.unlockedLevel ?? 1)
@@ -233,6 +322,32 @@ export const ArrowOutGame: React.FC = () => {
 
   const [levelNum, setLevelNum] = useState(1);
   const levelData = useMemo(() => getArrowOutLevel(levelNum), [levelNum]);
+
+  const [themeKey, setThemeKey] = useState<BoardThemeKey>('classic');
+  const [showGrid, setShowGrid] = useState(true);
+  const [streak, setStreak] = useState(0);
+  const [bestStars, setBestStars] = useState<Record<number, number>>({});
+  const theme = BOARD_THEMES[themeKey];
+
+  useEffect(() => {
+    AsyncStorage.getItem(STARS_STORAGE_KEY)
+      .then((raw) => {
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<number, number>;
+          setBestStars(parsed);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const saveLevelStars = useCallback((lvl: number, stars: number) => {
+    setBestStars((prev) => {
+      if ((prev[lvl] ?? 0) >= stars) return prev;
+      const next = { ...prev, [lvl]: stars };
+      void AsyncStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const [remaining, setRemaining] = useState<ArrowEntity[]>(() => levelData.arrows);
   const [lives, setLives] = useState(MAX_LIVES);
@@ -323,6 +438,7 @@ export const ArrowOutGame: React.FC = () => {
       setLevelNum(clamped);
       setRemaining(data.arrows);
       setLives(MAX_LIVES);
+      setStreak(0);
       setFlyingExits([]);
       setBump(null);
       setHintId(null);
@@ -342,7 +458,22 @@ export const ArrowOutGame: React.FC = () => {
   const offsetY = (canvasSize - boardH) / 2;
   const strokeW = Math.max(2.0, Math.min(3.6, cellSize * 0.16));
 
-  // Pre-compute static SVG geometry for every arrow once per level/size for ultra-smooth frames
+  // Pre-compute static SVG geometry for every arrow and horizontal/vertical guide grid
+  const gridGuidePath = useMemo(() => {
+    const parts: string[] = [];
+    // Horizontal lines through the exact center of every row
+    for (let r = 0; r < levelData.rows; r++) {
+      const y = (offsetY + (r + 0.5) * cellSize).toFixed(1);
+      parts.push(`M ${offsetX.toFixed(1)} ${y} L ${(offsetX + boardW).toFixed(1)} ${y}`);
+    }
+    // Vertical lines through the exact center of every column
+    for (let c = 0; c < levelData.cols; c++) {
+      const x = (offsetX + (c + 0.5) * cellSize).toFixed(1);
+      parts.push(`M ${x} ${offsetY.toFixed(1)} L ${x} ${(offsetY + boardH).toFixed(1)}`);
+    }
+    return parts.join(' ');
+  }, [boardH, boardW, cellSize, levelData.cols, levelData.rows, offsetX, offsetY]);
+
   const arrowGeomMap = useMemo(() => {
     const map = new Map<string, { pathD: string; headPts: string }>();
     for (const arrow of levelData.arrows) {
@@ -496,6 +627,7 @@ export const ArrowOutGame: React.FC = () => {
 
         const nextLives = Math.max(0, livesRef.current - 1);
         setLives(nextLives);
+        setStreak(0);
         setHintId(null);
 
         if (nextLives === 0) {
@@ -522,6 +654,7 @@ export const ArrowOutGame: React.FC = () => {
       AudioService.playEffect('whoosh');
       void AudioService.playHaptic('light');
       setHintId(null);
+      setStreak((s) => s + 1);
 
       const nextRemaining = remainingRef.current.filter((a) => a.id !== arrow.id);
       setRemaining(nextRemaining);
@@ -529,8 +662,12 @@ export const ArrowOutGame: React.FC = () => {
       if (nextRemaining.length === 0) {
         // For the last arrow, let it finish exiting completely outside before showing Win!
         animateArrowExit(arrow, () => {
-          const coinsEarned = 10 + Math.floor(levelNum / 5) * 2 + livesRef.current * 3;
-          const score = levelNum * 100 + livesRef.current * 50;
+          const heartsLeft = livesRef.current;
+          const isPerfect = heartsLeft === MAX_LIVES;
+          const coinsEarned =
+            10 + Math.floor(levelNum / 5) * 2 + heartsLeft * 3 + (isPerfect ? 5 : 0);
+          const score = levelNum * 100 + heartsLeft * 50;
+          saveLevelStars(levelNum, heartsLeft);
           AudioService.playEffect('victory');
           setShowConfetti(true);
 
@@ -546,14 +683,19 @@ export const ArrowOutGame: React.FC = () => {
             setOverlay({
               visible: true,
               mode: 'victory',
-              title: levelNum >= TOTAL_ARROW_OUT_LEVELS ? 'Master Complete!' : `Level ${levelNum} Clear!`,
+              title:
+                levelNum >= TOTAL_ARROW_OUT_LEVELS
+                  ? 'Master Complete!'
+                  : isPerfect
+                    ? `PERFECT! Level ${levelNum}`
+                    : `Level ${levelNum} Clear!`,
               subtitle:
                 levelNum >= TOTAL_ARROW_OUT_LEVELS
                   ? 'Amazing! You cleared all 100 Arrow Out levels!'
-                  : `Cleared the ${levelData.shape} maze with ${livesRef.current} ${livesRef.current === 1 ? 'heart' : 'hearts'} left!`,
+                  : `Cleared the ${levelData.shape} maze with ${heartsLeft} ${heartsLeft === 1 ? 'heart' : 'hearts'} left!`,
               score,
               coinsEarned,
-              stars: livesRef.current,
+              stars: heartsLeft,
             });
           }, 160);
         });
@@ -623,12 +765,12 @@ export const ArrowOutGame: React.FC = () => {
   const clearedCount = levelData.arrows.length - remaining.length;
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: theme.bg }]}>
       <SafeAreaView style={styles.safeArea}>
         {/* Minimalist Top Bar */}
         <View style={styles.topBar}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.iconBtn}>
-            <Ionicons name="chevron-back" size={24} color="#1E293B" />
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
           </Pressable>
 
           <Pressable
@@ -636,33 +778,61 @@ export const ArrowOutGame: React.FC = () => {
               AudioService.playEffect('tap');
               setShowPicker(true);
             }}
-            style={styles.levelPill}
+            style={[
+              styles.levelPill,
+              { backgroundColor: theme.pillBg, borderColor: theme.pillBorder },
+            ]}
           >
-            <Text style={styles.levelText}>
+            <Text style={[styles.levelText, { color: theme.text }]}>
               LVL {levelNum}
             </Text>
-            <Text style={styles.shapeText}>• {levelData.shape}</Text>
-            <Ionicons name="chevron-down" size={14} color="#64748B" />
+            <Text style={[styles.shapeText, { color: theme.subText }]}>• {levelData.shape}</Text>
+            <Ionicons name="chevron-down" size={14} color={theme.subText} />
           </Pressable>
 
           <View style={styles.rightActions}>
-            <Pressable onPress={handleHint} hitSlop={8} style={styles.iconBtn}>
-              <Ionicons name="bulb-outline" size={21} color="#0EA5E9" />
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                setShowGrid((g) => !g);
+              }}
+              hitSlop={6}
+              style={styles.iconBtn}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={18}
+                color={showGrid ? theme.exit : theme.subText}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                const nextIdx = (THEME_ORDER.indexOf(themeKey) + 1) % THEME_ORDER.length;
+                setThemeKey(THEME_ORDER[nextIdx]);
+              }}
+              hitSlop={6}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="color-palette-outline" size={19} color={theme.text} />
+            </Pressable>
+            <Pressable onPress={handleHint} hitSlop={6} style={styles.iconBtn}>
+              <Ionicons name="bulb-outline" size={20} color={theme.exit} />
             </Pressable>
             <Pressable
               onPress={() => {
                 AudioService.playEffect('tap');
                 loadLevel(levelNum);
               }}
-              hitSlop={8}
+              hitSlop={6}
               style={styles.iconBtn}
             >
-              <Ionicons name="refresh" size={21} color="#1E293B" />
+              <Ionicons name="refresh" size={20} color={theme.text} />
             </Pressable>
           </View>
         </View>
 
-        {/* Centered 3 Red Hearts (Matching Reference Style) */}
+        {/* Centered 3 Red Hearts + Live Combo Streak */}
         <View style={styles.heartsRow}>
           {Array.from({ length: MAX_LIVES }).map((_, idx) => {
             const active = idx < lives;
@@ -671,13 +841,18 @@ export const ArrowOutGame: React.FC = () => {
                 key={idx}
                 name={active ? 'heart' : 'heart-outline'}
                 size={26}
-                color={active ? '#FF4D6D' : '#CBD5E1'}
+                color={active ? '#FF4D6D' : theme.subText}
               />
             );
           })}
+          {streak >= 3 ? (
+            <View style={styles.comboPill}>
+              <Text style={styles.comboText}>🔥 {streak}x</Text>
+            </View>
+          ) : null}
         </View>
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: theme.divider }]} />
 
         {/* Center Pure-White Arrow Maze Canvas (Pinch to Zoom & Pan) */}
         <View style={styles.canvasWrap}>
@@ -690,19 +865,81 @@ export const ArrowOutGame: React.FC = () => {
                 style={{ width: canvasSize, height: canvasSize }}
               >
                 <Svg width={canvasSize} height={canvasSize}>
+                {/* Horizontal & Vertical Pointer Guide Lines (toggleable) */}
+                {showGrid ? (
+                  <Path
+                    d={gridGuidePath}
+                    stroke={theme.grid}
+                    strokeWidth={0.85}
+                    strokeOpacity={0.9}
+                    fill="none"
+                  />
+                ) : null}
+
+                {/* Dashed Pointer Ray for Hinted or Colliding Arrow */}
+                {hintId ? (() => {
+                  const ha = remaining.find((a) => a.id === hintId);
+                  if (!ha) return null;
+                  const hd = ha.cells[ha.cells.length - 1];
+                  const d = DIR_DELTA[ha.dir];
+                  const sx = offsetX + (hd.c + 0.5) * cellSize;
+                  const sy = offsetY + (hd.r + 0.5) * cellSize;
+                  const ex = sx + d.c * canvasSize;
+                  const ey = sy + d.r * canvasSize;
+                  return (
+                    <Line
+                      x1={sx}
+                      y1={sy}
+                      x2={ex}
+                      y2={ey}
+                      stroke="#0EA5E9"
+                      strokeWidth={1.6}
+                      strokeDasharray="4 4"
+                      opacity={0.75}
+                    />
+                  );
+                })() : null}
+
+                {bump ? (() => {
+                  const ba = remaining.find((a) => a.id === bump.arrowId);
+                  if (!ba) return null;
+                  const hd = ba.cells[ba.cells.length - 1];
+                  const sx = offsetX + (hd.c + 0.5) * cellSize;
+                  const sy = offsetY + (hd.r + 0.5) * cellSize;
+                  const ex = offsetX + (bump.hitPoint.c + 0.5) * cellSize;
+                  const ey = offsetY + (bump.hitPoint.r + 0.5) * cellSize;
+                  return (
+                    <Line
+                      x1={sx}
+                      y1={sy}
+                      x2={ex}
+                      y2={ey}
+                      stroke="#EF4444"
+                      strokeWidth={1.8}
+                      strokeDasharray="4 3"
+                      opacity={0.85}
+                    />
+                  );
+                })() : null}
+
                 {/* Remaining Arrows */}
-                {remaining.map((arrow) => {
+                {remaining.map((arrow, arrowIdx) => {
                   const isBumped = bump?.arrowId === arrow.id;
                   const isBlocker = bump?.blockerId === arrow.id;
                   const isHint = hintId === arrow.id;
+
+                  const baseArrowColor =
+                    themeKey === 'pastel'
+                      ? PASTEL_ARROW_COLORS[arrowIdx % PASTEL_ARROW_COLORS.length]
+                      : theme.arrow;
 
                   const color = isBumped
                     ? '#EF4444'
                     : isBlocker
                       ? '#FB7185'
                       : isHint
-                        ? '#0EA5E9'
-                        : '#1E293B';
+                        ? theme.exit
+                        : baseArrowColor;
 
                   if (isBumped && bump) {
                     // Slide snake forward along its curve to visibly collide with the blocker
@@ -808,13 +1045,13 @@ export const ArrowOutGame: React.FC = () => {
                     <G key={`fly_${arrow.id}`}>
                       <Path
                         d={sliced.d}
-                        stroke="#0EA5E9"
+                        stroke={theme.exit}
                         strokeWidth={strokeW + 0.6}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         fill="none"
                       />
-                      <Polygon points={headPts} fill="#0EA5E9" />
+                      <Polygon points={headPts} fill={theme.exit} />
                     </G>
                   );
                 })}
@@ -847,11 +1084,11 @@ export const ArrowOutGame: React.FC = () => {
               <Ionicons name="add" size={16} color="#1E293B" />
             </Pressable>
           </View>
-          <Text style={styles.progressText}>
+          <Text style={[styles.progressText, { color: theme.text }]}>
             {clearedCount} / {levelData.arrows.length} arrows cleared
           </Text>
-          <Text style={styles.hintCaption}>
-            Pinch or use +/− to zoom • Tap an arrow to slide it out
+          <Text style={[styles.hintCaption, { color: theme.subText }]}>
+            {theme.label} theme • Pinch or +/− to zoom
           </Text>
         </View>
 
@@ -887,9 +1124,16 @@ export const ArrowOutGame: React.FC = () => {
                       {locked ? (
                         <Ionicons name="lock-closed" size={14} color="#94A3B8" />
                       ) : (
-                        <Text style={[styles.levelTileNum, active && styles.levelTileNumActive]}>
-                          {num}
-                        </Text>
+                        <View style={styles.levelTileInner}>
+                          <Text style={[styles.levelTileNum, active && styles.levelTileNumActive]}>
+                            {num}
+                          </Text>
+                          {bestStars[num] ? (
+                            <Text style={styles.levelTileStars}>
+                              {'★'.repeat(bestStars[num])}
+                            </Text>
+                          ) : null}
+                        </View>
                       )}
                     </Pressable>
                   );
@@ -921,10 +1165,21 @@ export const ArrowOutGame: React.FC = () => {
               loadLevel(levelNum);
             }
           }}
-          secondaryLabel="Levels"
+          secondaryLabel={
+            overlay.mode === 'gameover' && coins >= REVIVE_COST
+              ? `+1 Heart (${REVIVE_COST} Coins)`
+              : 'Levels'
+          }
           onSecondary={() => {
-            setOverlay((o) => ({ ...o, visible: false }));
-            setShowPicker(true);
+            if (overlay.mode === 'gameover' && coins >= REVIVE_COST) {
+              void addCoins(-REVIVE_COST);
+              setLives(1);
+              setOverlay((o) => ({ ...o, visible: false }));
+              AudioService.playEffect('success');
+            } else {
+              setOverlay((o) => ({ ...o, visible: false }));
+              setShowPicker(true);
+            }
           }}
           tertiaryLabel="Back to Hub"
           onTertiary={() => router.back()}
@@ -990,6 +1245,30 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 6,
     marginBottom: 12,
+  },
+  comboPill: {
+    marginLeft: 4,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FB923C',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  comboText: {
+    ...Typography.badge,
+    color: '#EA580C',
+    fontSize: 11,
+  },
+  levelTileInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelTileStars: {
+    fontSize: 8.5,
+    color: '#F59E0B',
+    marginTop: -2,
+    letterSpacing: -0.5,
   },
   divider: {
     height: 1.5,
