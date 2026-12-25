@@ -112,8 +112,7 @@ function canPour(from: number[], to: number[]): boolean {
 interface TubeProps {
   colors: number[];
   selected: boolean;
-  isValidTarget: boolean;
-  isPourSource: boolean;
+  isHiddenDuringPour: boolean;
   complete: boolean;
   onPress: () => void;
 }
@@ -162,12 +161,10 @@ interface PourAnimState {
   toIdx: number;
   colorHex: string;
   pouredCount: number;
-  targetX: number;
-  targetY: number;
   nextTubes: TubesState;
 }
 
-const GlassTube: React.FC<TubeProps> = React.memo(({ colors, selected, isValidTarget, isPourSource, complete, onPress }) => {
+const GlassTube: React.FC<TubeProps> = React.memo(({ colors, selected, isHiddenDuringPour, complete, onPress }) => {
   const liftY = useSharedValue(0);
 
   useEffect(() => {
@@ -180,7 +177,7 @@ const GlassTube: React.FC<TubeProps> = React.memo(({ colors, selected, isValidTa
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: liftY.value }],
-    opacity: isPourSource ? 0.25 : 1,
+    opacity: isHiddenDuringPour ? 0 : 1,
   }));
 
   return (
@@ -189,18 +186,12 @@ const GlassTube: React.FC<TubeProps> = React.memo(({ colors, selected, isValidTa
         style={[
           styles.tubeOuter,
           selected && styles.tubeSelected,
-          isValidTarget && styles.tubeTargetGlow,
           complete && styles.tubeComplete,
           animStyle,
         ]}
       >
-        {isValidTarget ? (
-          <View style={styles.dropArrowHint}>
-            <Ionicons name="arrow-down" size={14} color="#38BDF8" />
-          </View>
-        ) : null}
-        <View style={[styles.tubeRim, isValidTarget && { borderColor: '#38BDF8' }]} />
-        <View style={[styles.tubeBody, isValidTarget && { borderColor: '#38BDF8' }]}>
+        <View style={styles.tubeRim} />
+        <View style={styles.tubeBody}>
           <View style={styles.tubeGloss} />
           {Array.from({ length: TUBE_CAP }).map((_, slotIdx) => {
             // Render from top (3) down to bottom (0)
@@ -257,9 +248,6 @@ export const WaterSortGame: React.FC = () => {
     coinsEarned?: number;
   }>({ visible: false, mode: 'paused' });
 
-  // Measure tube positions relative to boardWrap for accurate upper-side pouring animation
-  const rowOffsetsRef = useRef<Record<number, number>>({});
-  const tubeCoordsRef = useRef<Record<number, { x: number; y: number }>>({});
   const pourTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pourTilt = useSharedValue(0);
@@ -335,8 +323,7 @@ export const WaterSortGame: React.FC = () => {
         return;
       }
 
-      // Position pouring jar directly ABOVE the destination jar
-      const coords = tubeCoordsRef.current[idx] ?? { x: 160, y: 180 };
+      // Trigger aligned pouring animation directly anchored to destination tube
       setHistory((h) => [...h.slice(-24), tubes.map((t) => [...t])]);
       setSelectedIdx(null);
       setPourAnim({
@@ -344,8 +331,6 @@ export const WaterSortGame: React.FC = () => {
         toIdx: idx,
         colorHex,
         pouredCount: poured,
-        targetX: coords.x,
-        targetY: coords.y,
         nextTubes,
       });
 
@@ -466,34 +451,40 @@ export const WaterSortGame: React.FC = () => {
         <View style={styles.boardWrap}>
           <ConfettiBurst active={showConfetti} />
           {tubeRows.map((row, rIdx) => (
-            <View
-              key={rIdx}
-              style={styles.tubeRow}
-              onLayout={(e) => {
-                rowOffsetsRef.current[rIdx] = e.nativeEvent.layout.y;
-              }}
-            >
+            <View key={rIdx} style={styles.tubeRow}>
               {row.map(({ tube, idx }) => {
-                const isValidTarget =
-                  selectedIdx !== null &&
-                  selectedIdx !== idx &&
-                  canPour(tubes[selectedIdx], tube);
+                const isPourTarget = pourAnim?.toIdx === idx;
+                const isHiddenDuringPour = pourAnim !== null && !isPourTarget;
                 return (
-                  <View
-                    key={idx}
-                    onLayout={(e) => {
-                      const rowY = rowOffsetsRef.current[rIdx] ?? 0;
-                      tubeCoordsRef.current[idx] = {
-                        x: e.nativeEvent.layout.x + e.nativeEvent.layout.width / 2,
-                        y: rowY + e.nativeEvent.layout.y,
-                      };
-                    }}
-                  >
+                  <View key={idx} style={styles.tubeAnchor}>
+                    {/* Pouring Jar & Vertical Stream anchored dead-center over the destination jar */}
+                    {isPourTarget && pourAnim ? (
+                      <View pointerEvents="none" style={styles.localPourWrap}>
+                        <Animated.View style={[styles.pouringJar, pourJarStyle]}>
+                          <View style={styles.pourJarRim} />
+                          <View style={styles.pourJarBody}>
+                            <View
+                              style={[
+                                styles.pourJarLiquid,
+                                { backgroundColor: pourAnim.colorHex },
+                              ]}
+                            />
+                          </View>
+                        </Animated.View>
+                        <Animated.View
+                          style={[
+                            styles.liquidStream,
+                            { backgroundColor: pourAnim.colorHex },
+                            streamStyle,
+                          ]}
+                        />
+                      </View>
+                    ) : null}
+
                     <GlassTube
                       colors={tube}
                       selected={selectedIdx === idx}
-                      isValidTarget={isValidTarget}
-                      isPourSource={pourAnim?.fromIdx === idx}
+                      isHiddenDuringPour={isHiddenDuringPour}
                       complete={isTubeComplete(tube)}
                       onPress={() => handleTubePress(idx)}
                     />
@@ -502,39 +493,6 @@ export const WaterSortGame: React.FC = () => {
               })}
             </View>
           ))}
-
-          {/* Floating Upper-Side Pouring Jar & Smooth Liquid Stream */}
-          {pourAnim ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.pourOverlay,
-                {
-                  left: Math.max(8, pourAnim.targetX - 18),
-                  top: Math.max(6, pourAnim.targetY - 122),
-                },
-              ]}
-            >
-              <Animated.View style={[styles.pouringJar, pourJarStyle]}>
-                <View style={styles.pourJarRim} />
-                <View style={styles.pourJarBody}>
-                  <View
-                    style={[
-                      styles.pourJarLiquid,
-                      { backgroundColor: pourAnim.colorHex },
-                    ]}
-                  />
-                </View>
-              </Animated.View>
-              <Animated.View
-                style={[
-                  styles.liquidStream,
-                  { backgroundColor: pourAnim.colorHex },
-                  streamStyle,
-                ]}
-              />
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.footer}>
@@ -664,46 +622,46 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 6,
   },
-  tubeTargetGlow: {
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.85,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  dropArrowHint: {
-    position: 'absolute',
-    top: -18,
-    alignSelf: 'center',
-  },
-  pourOverlay: {
-    position: 'absolute',
-    zIndex: 50,
+  tubeAnchor: {
+    position: 'relative',
     alignItems: 'center',
+    zIndex: 1,
+  },
+  localPourWrap: {
+    position: 'absolute',
+    top: -102,
+    left: 0,
+    width: 44,
+    height: 180,
+    zIndex: 50,
+    overflow: 'visible',
   },
   pouringJar: {
+    position: 'absolute',
+    top: 4,
+    left: 22,
     alignItems: 'center',
-    marginLeft: 28,
+    transformOrigin: 'left top',
   },
   pourJarRim: {
-    width: 36,
+    width: 34,
     height: 5,
     borderRadius: 3,
     borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.8)',
+    borderColor: 'rgba(255,255,255,0.85)',
     backgroundColor: 'rgba(255,255,255,0.2)',
   },
   pourJarBody: {
-    width: 32,
-    height: 82,
+    width: 30,
+    height: 76,
     borderLeftWidth: 2,
     borderRightWidth: 2,
     borderBottomWidth: 2.5,
-    borderColor: 'rgba(255,255,255,0.75)',
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
+    borderColor: 'rgba(255,255,255,0.8)',
+    borderBottomLeftRadius: 15,
+    borderBottomRightRadius: 15,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     justifyContent: 'flex-end',
   },
   pourJarLiquid: {
@@ -712,11 +670,11 @@ const styles = StyleSheet.create({
   },
   liquidStream: {
     position: 'absolute',
-    top: 46,
-    left: 16,
-    width: 7,
+    top: 34,
+    left: 19,
+    width: 6,
     height: 112,
-    borderRadius: 4,
+    borderRadius: 3,
   },
   tubeRim: {
     width: 50,
