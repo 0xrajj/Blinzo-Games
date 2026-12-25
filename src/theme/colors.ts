@@ -64,3 +64,35 @@ export const Gradients = {
   purpleButton: ['#0EA5E9', '#2563EB'] as const,
   blueButton: ['#2563EB', '#06B6D4'] as const,
 } as const;
+
+export const DarkColors = {
+  ...Colors,
+  // Professional Matte Charcoal / Graphite Surfaces
+  background: '#121418',
+  backgroundDeep: '#0D0F12',
+  backgroundElevated: '#171A20',
+  surface: '#1C2027',
+  surfaceLight: '#252A33',
+  cardLight: '#1C2027',
+  cardCream: '#22262E',
+
+  // High-Contrast Soft Ink
+  textPrimary: '#F1F5F9',
+  textSecondary: '#94A3B8',
+  textMuted: '#64748B',
+  textDark: '#F1F5F9',
+  textDarkMuted: '#94A3B8',
+
+  // Borders & Glass
+  borderSubtle: '#2E3440',
+  borderBright: '#3B4252',
+  glassSurface: 'rgba(28, 32, 39, 0.88)',
+  glassSurfaceStrong: 'rgba(28, 32, 39, 0.96)',
+  shadowDark: '#000000',
+} as const;
+
+export const DarkGradients = {
+  ...Gradients,
+  universeBg: ['#121418', '#171A20', '#1C2027'] as const,
+  heroCard: ['#0284C7', '#1D4ED8', '#1E3A8A'] as const,
+} as const;

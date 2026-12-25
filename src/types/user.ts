@@ -2,6 +2,7 @@ import { GameId } from './game';
 
 export type GraphicsQuality = 'hd' | 'full_hd' | 'ultra_hd';
 export type TargetFps = 60 | 90 | 120;
+export type ThemeMode = 'light' | 'dark';
 
 export interface AppSettings {
   soundEnabled: boolean;
@@ -9,6 +10,7 @@ export interface AppSettings {
   hapticsEnabled: boolean;
   graphicsQuality: GraphicsQuality;
   targetFps: TargetFps;
+  themeMode?: ThemeMode;
 }
 
 export interface DailyChallenge {

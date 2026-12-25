@@ -18,7 +18,7 @@ import { AnimatedScreen, BouncyButton, GameCard, BlinzoHeader, UniverseBackgroun
 import { useBlinzo } from '@/context/BlinzoContext';
 import { GAMES_BY_ID, GAMES_REGISTRY } from '@/games/registry';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GameCategory, GameDefinition, GameId } from '@/types';
 
 type FilterOption = 'All' | '2-Player' | 'Kids & Brain' | GameCategory;
@@ -38,7 +38,8 @@ export const GamesScreen: React.FC = () => {
   const navigation = useNavigation();
   const listRef = useRef<ComponentRef<typeof FlatList<GameDefinition>>>(null);
   const lastScrollYRef = useRef(0);
-  const { highScores, requestLaunchGame, markGameOpened } = useBlinzo();
+  const { highScores, isDark, requestLaunchGame, markGameOpened } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
   const [selectedCategory, setSelectedCategory] = useState<FilterOption>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -125,14 +126,20 @@ export const GamesScreen: React.FC = () => {
 
         {/* Search Input Bar */}
         <View style={styles.searchOuter}>
-          <View style={[styles.searchBox, Shadows.button]}>
-            <Ionicons name="search" size={18} color={Colors.textMuted} />
+          <View
+            style={[
+              styles.searchBox,
+              Shadows.button,
+              isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+            ]}
+          >
+            <Ionicons name="search" size={18} color={palette.textMuted} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Search games by name (e.g. Chess, Math)..."
-              placeholderTextColor={Colors.textMuted}
-              style={styles.searchInput}
+              placeholderTextColor={palette.textMuted}
+              style={[styles.searchInput, { color: palette.textPrimary }]}
               returnKeyType="search"
               autoCorrect={false}
               maxLength={64}
@@ -145,7 +152,7 @@ export const GamesScreen: React.FC = () => {
                 }}
                 hitSlop={8}
               >
-                <Ionicons name="close-circle" size={19} color={Colors.textMuted} />
+                <Ionicons name="close-circle" size={19} color={palette.textMuted} />
               </Pressable>
             ) : null}
           </View>
@@ -164,9 +171,19 @@ export const GamesScreen: React.FC = () => {
                 <Pressable
                   key={category}
                   onPress={() => handleSelectCategory(category)}
-                  style={[styles.filterPill, active ? styles.filterPillActive : null]}
+                  style={[
+                    styles.filterPill,
+                    isDark && !active && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+                    active ? styles.filterPillActive : null,
+                  ]}
                 >
-                  <Text style={[styles.filterText, active ? styles.filterTextActive : null]}>
+                  <Text
+                    style={[
+                      styles.filterText,
+                      isDark && !active && { color: palette.textSecondary },
+                      active ? styles.filterTextActive : null,
+                    ]}
+                  >
                     {category}
                   </Text>
                 </Pressable>

@@ -15,7 +15,7 @@ import { GAMES_REGISTRY } from '@/games/registry';
 import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
 import { AudioService } from '@/services/audio/audioService';
 import { getGameMastery } from '@/services/rewards/rewardEngine';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
 export const RewardsScreen: React.FC = () => {
   const scrollRef = useSmoothScrollToTop();
@@ -25,9 +25,11 @@ export const RewardsScreen: React.FC = () => {
     cosmetics,
     gameProgress,
     dailyChallenges,
+    isDark,
     claimDailyChallenge,
     unlockOrEquipCosmetic,
   } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
 
   const claimableChallenges = dailyChallenges.challenges.filter(
     (c) => c.completed && !c.claimed
@@ -47,18 +49,18 @@ export const RewardsScreen: React.FC = () => {
           {/* Pending Claimable Rewards */}
           {claimableChallenges.length > 0 ? (
             <View style={styles.pendingSection}>
-              <Text style={[Typography.sectionTitle, styles.sectionTitle]}>
+              <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
                 Pending Coin Rewards
               </Text>
               {claimableChallenges.map((ch) => (
-                <View key={ch.id} style={[styles.achCard, Shadows.card]}>
+                <View key={ch.id} style={[styles.achCard, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
                   <View style={styles.achRow}>
                     <View style={[styles.achIcon, { backgroundColor: Colors.orange }]}>
-                      <Ionicons name="gift" size={22} color={Colors.cardLight} />
+                      <Ionicons name="gift" size={22} color="#FFFFFF" />
                     </View>
                     <View style={styles.achInfo}>
-                      <Text style={[Typography.cardTitle, styles.itemTitle]}>{ch.title}</Text>
-                      <Text style={styles.itemDesc}>+{ch.rewardCoins} Pending PlayCoins</Text>
+                      <Text style={[Typography.cardTitle, styles.itemTitle, { color: palette.textPrimary }]}>{ch.title}</Text>
+                      <Text style={[styles.itemDesc, { color: palette.textSecondary }]}>+{ch.rewardCoins} Pending PlayCoins</Text>
                     </View>
                     <BouncyButton
                       label="Claim"
@@ -75,12 +77,12 @@ export const RewardsScreen: React.FC = () => {
           ) : null}
 
           {/* Cosmetics */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Cosmetic Vault</Text>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Cosmetic Vault</Text>
           <View style={styles.cosmeticGrid}>
             {cosmetics.map((item) => {
               const canAfford = coins >= item.cost;
               return (
-                <View key={item.id} style={[styles.cosmeticCard, Shadows.card]}>
+                <View key={item.id} style={[styles.cosmeticCard, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
                   <View style={[styles.swatch, { backgroundColor: item.previewColor }]}>
                     <Ionicons
                       name={
@@ -91,11 +93,11 @@ export const RewardsScreen: React.FC = () => {
                             : 'color-palette'
                       }
                       size={28}
-                      color={Colors.cardLight}
+                      color="#FFFFFF"
                     />
                   </View>
-                  <Text style={[Typography.cardTitle, styles.itemTitle]}>{item.name}</Text>
-                  <Text style={styles.itemDesc} numberOfLines={2}>
+                  <Text style={[Typography.cardTitle, styles.itemTitle, { color: palette.textPrimary }]}>{item.name}</Text>
+                  <Text style={[styles.itemDesc, { color: palette.textSecondary }]} numberOfLines={2}>
                     {item.description}
                   </Text>
                   <View style={styles.itemBtn}>
@@ -127,25 +129,25 @@ export const RewardsScreen: React.FC = () => {
           </View>
 
           {/* Achievements */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Achievements</Text>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Achievements</Text>
           {achievements.map((ach) => (
-            <View key={ach.id} style={[styles.achCard, Shadows.card]}>
+            <View key={ach.id} style={[styles.achCard, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
               <View style={styles.achRow}>
                 <View
                   style={[
                     styles.achIcon,
-                    { backgroundColor: ach.unlocked ? ach.accentColor : '#CBD5E1' },
+                    { backgroundColor: ach.unlocked ? ach.accentColor : isDark ? '#334155' : '#CBD5E1' },
                   ]}
                 >
                   <Ionicons
                     name={ach.unlocked ? 'trophy' : 'lock-closed'}
                     size={22}
-                    color={Colors.cardLight}
+                    color="#FFFFFF"
                   />
                 </View>
                 <View style={styles.achInfo}>
-                  <Text style={[Typography.cardTitle, styles.itemTitle]}>{ach.title}</Text>
-                  <Text style={styles.itemDesc}>{ach.description}</Text>
+                  <Text style={[Typography.cardTitle, styles.itemTitle, { color: palette.textPrimary }]}>{ach.title}</Text>
+                  <Text style={[styles.itemDesc, { color: palette.textSecondary }]}>{ach.description}</Text>
                 </View>
                 <View style={styles.rewardChip}>
                   <Text style={styles.rewardChipText}>+{ach.rewardCoins}</Text>
@@ -157,7 +159,7 @@ export const RewardsScreen: React.FC = () => {
                   colors={[ach.accentColor, Colors.cyan]}
                   height={8}
                 />
-                <Text style={styles.achCount}>
+                <Text style={[styles.achCount, { color: palette.textSecondary }]}>
                   {ach.progress}/{ach.target}
                 </Text>
               </View>
@@ -165,21 +167,21 @@ export const RewardsScreen: React.FC = () => {
           ))}
 
           {/* Per-Game Mastery Badges */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
             Game Mastery Badges
           </Text>
           {GAMES_REGISTRY.map((game) => {
             const prog = gameProgress[game.id];
             const mastery = getGameMastery(prog);
             return (
-              <View key={game.id} style={[styles.achCard, Shadows.card]}>
+              <View key={game.id} style={[styles.achCard, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
                 <View style={styles.achRow}>
                   <GameArtwork gameId={game.id} size={46} />
                   <View style={[styles.achInfo, { marginLeft: Spacing.md }]}>
-                    <Text style={[Typography.cardTitle, styles.itemTitle, { textAlign: 'left' }]}>
+                    <Text style={[Typography.cardTitle, styles.itemTitle, { textAlign: 'left', color: palette.textPrimary }]}>
                       {game.title}
                     </Text>
-                    <Text style={[styles.itemDesc, { textAlign: 'left', marginBottom: 0 }]}>
+                    <Text style={[styles.itemDesc, { textAlign: 'left', marginBottom: 0, color: palette.textSecondary }]}>
                       Best: {prog.bestScore} • Played: {prog.gamesPlayed}x
                     </Text>
                   </View>

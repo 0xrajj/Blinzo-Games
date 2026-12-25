@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hapticsEnabled: true,
   graphicsQuality: 'full_hd',
   targetFps: 60,
+  themeMode: 'light',
 };
 
 export const DEFAULT_HIGH_SCORES: HighScoreMap = {

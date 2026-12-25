@@ -8,8 +8,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Radii, Shadows, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Typography } from '@/theme';
 
 type TabIconName = keyof typeof Ionicons.glyphMap;
 
@@ -111,11 +112,21 @@ const BlinzoTabBar: React.FC<BlinzoTabBarProps> = ({
   navigateToTab,
 }) => {
   const insets = useSafeAreaInsets();
+  const { isDark } = useBlinzo();
   const bottomOffset = Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 10);
 
   return (
     <View style={[styles.tabBarOuter, { bottom: bottomOffset }]}>
-      <View style={[styles.tabBar, Shadows.floating]}>
+      <View
+        style={[
+          styles.tabBar,
+          Shadows.floating,
+          isDark && {
+            backgroundColor: DarkColors.glassSurfaceStrong,
+            borderColor: DarkColors.borderSubtle,
+          },
+        ]}
+      >
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
           const onPress = () => {

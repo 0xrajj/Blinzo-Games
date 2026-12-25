@@ -33,6 +33,116 @@ const LANE_X = [-1.8, 0, 1.8] as const;
 const SEG_LEN = 30;
 const SEG_COUNT = 6;
 
+/**
+ * Generates lightweight tileable procedural PBR textures (Albedo, Normal, Roughness, AO, Caustics)
+ * via THREE.DataTexture so they work identically on Android Expo Go, iOS, and Web.
+ */
+function createProceduralTrackTextures() {
+  const size = 64;
+  const heightField = new Float32Array(size * size);
+  const hash = (x: number, y: number) => {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  };
+  const smoothNoise = (x: number, y: number) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const xf = x - xi;
+    const yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi % size, yi % size);
+    const b = hash((xi + 1) % size, yi % size);
+    const c = hash(xi % size, (yi + 1) % size);
+    const d = hash((xi + 1) % size, (yi + 1) % size);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Multi-octave tileable brushed surface noise + subtle panel seams
+      const n1 = smoothNoise(x * 0.12, y * 0.12) * 0.55;
+      const n2 = smoothNoise(x * 0.35, y * 0.35) * 0.3;
+      const n3 = smoothNoise(x * 0.9, y * 0.25) * 0.15;
+      const seam = x % 32 === 0 || y % 32 === 0 ? -0.18 : 0;
+      heightField[y * size + x] = Math.max(0, Math.min(1, n1 + n2 + n3 + seam));
+    }
+  }
+
+  const albedoData = new Uint8Array(size * size * 4);
+  const normalData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+  const causticsData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      const h = heightField[y * size + x];
+      const u = x / (size - 1);
+
+      // Subtle edge ambient occlusion (darker near side rails)
+      const edgeDist = Math.min(u, 1 - u);
+      const ao = 0.62 + 0.38 * Math.min(1, edgeDist / 0.18);
+
+      // Slate-navy brushed deck albedo with edge AO baked in
+      albedoData[idx] = Math.round((22 + h * 26) * ao);
+      albedoData[idx + 1] = Math.round((34 + h * 34) * ao);
+      albedoData[idx + 2] = Math.round((56 + h * 42) * ao);
+      albedoData[idx + 3] = 255;
+
+      // Tangent-space Normal Map from height gradients
+      const hL = heightField[y * size + ((x - 1 + size) % size)];
+      const hR = heightField[y * size + ((x + 1) % size)];
+      const hD = heightField[((y - 1 + size) % size) * size + x];
+      const hU = heightField[((y + 1) % size) * size + x];
+      const strength = 2.6;
+      let nx = (hL - hR) * strength;
+      let ny = (hD - hU) * strength;
+      let nz = 1.0;
+      const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+      normalData[idx] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+      normalData[idx + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+      normalData[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+      normalData[idx + 3] = 255;
+
+      // Roughness Map (glossy planar reflection feel with micro-grain)
+      const rough = Math.round((0.18 + (1 - h) * 0.34) * 255);
+      roughData[idx] = rough;
+      roughData[idx + 1] = rough;
+      roughData[idx + 2] = rough;
+      roughData[idx + 3] = 255;
+
+      // Tileable Water Caustics shimmer pattern
+      const cx = (x / size) * Math.PI * 2;
+      const cy = (y / size) * Math.PI * 2;
+      const wave =
+        Math.sin(cx * 2 + Math.sin(cy * 2)) +
+        Math.cos(cy * 3 + Math.sin(cx * 2));
+      const cVal = Math.pow(Math.max(0, 1 - Math.abs(wave) * 0.72), 3.0);
+      causticsData[idx] = Math.round(cVal * 80);
+      causticsData[idx + 1] = Math.round(cVal * 210);
+      causticsData[idx + 2] = Math.round(cVal * 255);
+      causticsData[idx + 3] = Math.round(cVal * 110);
+    }
+  }
+
+  const configureTex = (data: Uint8Array, repX: number, repY: number) => {
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repX, repY);
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    albedoMap: configureTex(albedoData, 1, 5),
+    normalMap: configureTex(normalData, 1, 5),
+    roughnessMap: configureTex(roughData, 1, 5),
+    causticsMap: configureTex(causticsData, 2, 6),
+  };
+}
+
 const RealisticCoinIcon: React.FC<{ size?: number }> = ({ size = 22 }) => (
   <Svg width={size} height={size} viewBox="0 0 32 32">
     <Defs>
@@ -254,10 +364,14 @@ export const BallRushGame: React.FC = () => {
       });
       renderer.setPixelRatio(gq === 'hd' ? 0.72 : gq === 'ultra_hd' ? 1.1 : 0.92);
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
-      renderer.setClearColor(0x0f172a, 1);
+      renderer.setClearColor(0x0b1220, 1);
+      // Balanced ACES Filmic Tone Mapping for rich specular highlights & deep shadows
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.16;
 
       const scene = new THREE.Scene();
-      scene.fog = new THREE.Fog(0x0f172a, 35, 110);
+      // Volumetric-style exponential depth fog blending smoothly into horizon
+      scene.fog = new THREE.FogExp2(0x0b1220, 0.0175);
 
       const camera = new THREE.PerspectiveCamera(
         64,
@@ -266,24 +380,56 @@ export const BallRushGame: React.FC = () => {
         140
       );
 
-      const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.0);
+      // Soft Diagonal Key Sun + Cool Sky Hemisphere + Rear Cyan Rim Light
+      const hemi = new THREE.HemisphereLight(0xbae6fd, 0x090d16, 0.95);
       scene.add(hemi);
-      const dir = new THREE.DirectionalLight(0xffffff, 1.05);
-      dir.position.set(8, 16, 12);
+      const dir = new THREE.DirectionalLight(0xfff7ed, 1.35);
+      dir.position.set(10, 18, 10);
       scene.add(dir);
-      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
-      rimLight.position.set(-8, 10, -10);
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
+      rimLight.position.set(-9, 11, -12);
       scene.add(rimLight);
+
+      // Procedural PBR Track Textures (Noise Albedo + AO, Normal Map, Roughness Map, Caustics)
+      const pbr = createProceduralTrackTextures();
 
       // Infinite Recycled Track Segments
       const trackSegments: THREE.Group[] = [];
       const deckGeo = new THREE.BoxGeometry(TRACK_HALF_W * 2, 0.4, SEG_LEN);
-      const deckMat = new THREE.MeshPhongMaterial({ color: 0x1e293b, shininess: 40 });
+      const deckMat = new THREE.MeshStandardMaterial({
+        map: pbr.albedoMap,
+        normalMap: pbr.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: pbr.roughnessMap,
+        roughness: 0.38,
+        metalness: 0.52,
+      });
+      // Scrolling water-caustics / glossy reflection sheen plane
+      const causticGeo = new THREE.PlaneGeometry(TRACK_HALF_W * 2, SEG_LEN);
+      const causticMat = new THREE.MeshBasicMaterial({
+        map: pbr.causticsMap,
+        transparent: true,
+        opacity: 0.3,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
       const railGeo = new THREE.BoxGeometry(0.18, 0.28, SEG_LEN);
-      const railMat = new THREE.MeshPhongMaterial({
+      const railMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
-        emissive: 0x0284c7,
-        shininess: 110,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 1.4,
+        roughness: 0.18,
+        metalness: 0.6,
+      });
+      // Zero-cost emissive bloom halo strips along rails
+      const bloomStripGeo = new THREE.PlaneGeometry(0.68, SEG_LEN);
+      const bloomStripMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       });
       const stripeGeo = new THREE.BoxGeometry(0.08, 0.02, SEG_LEN * 0.65);
       const stripeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
@@ -292,67 +438,194 @@ export const BallRushGame: React.FC = () => {
         const seg = new THREE.Group();
         const deck = new THREE.Mesh(deckGeo, deckMat);
         deck.position.y = -0.2;
+        const causticLayer = new THREE.Mesh(causticGeo, causticMat);
+        causticLayer.rotation.x = -Math.PI / 2;
+        causticLayer.position.y = 0.008;
         const rL = new THREE.Mesh(railGeo, railMat);
         rL.position.set(-TRACK_HALF_W - 0.09, 0.14, 0);
         const rR = new THREE.Mesh(railGeo, railMat);
         rR.position.set(TRACK_HALF_W + 0.09, 0.14, 0);
+        const bL = new THREE.Mesh(bloomStripGeo, bloomStripMat);
+        bL.rotation.x = -Math.PI / 2;
+        bL.position.set(-TRACK_HALF_W - 0.09, 0.02, 0);
+        const bR = new THREE.Mesh(bloomStripGeo, bloomStripMat);
+        bR.rotation.x = -Math.PI / 2;
+        bR.position.set(TRACK_HALF_W + 0.09, 0.02, 0);
         const sL = new THREE.Mesh(stripeGeo, stripeMat);
         sL.position.set(-0.9, 0.015, 0);
         const sR = new THREE.Mesh(stripeGeo, stripeMat);
         sR.position.set(0.9, 0.015, 0);
-        seg.add(deck, rL, rR, sL, sR);
+        seg.add(deck, causticLayer, rL, rR, bL, bR, sL, sR);
         seg.position.set(0, 0, -i * SEG_LEN + 10);
         scene.add(seg);
         trackSegments.push(seg);
       }
 
-      // Scenic 3D Side Pillars (UHD Depth & Speed Feel)
-      const pillars: THREE.Group[] = [];
-      const pilGeo = new THREE.BoxGeometry(0.42, 4.8, 0.42);
-      const pilMat = new THREE.MeshPhongMaterial({
-        color: 0x1e3a8a,
-        emissive: 0x0f172a,
-        shininess: 70,
+      // Shared Procedural Concrete & Hazard Textures (used by both side pillars & roadblocks)
+      const createConcreteTexture = () => {
+        const s = 64;
+        const data = new Uint8Array(s * s * 4);
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const idx = (y * s + x) * 4;
+            const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+            const grain = (n - Math.floor(n) - 0.5) * 34;
+            const mottle = Math.sin(x * 0.25) * Math.cos(y * 0.22) * 14;
+            const grime = (1 - y / s) * -18;
+            const v = Math.max(85, Math.min(185, 146 + grain + mottle + grime));
+            data[idx] = Math.round(v);
+            data[idx + 1] = Math.round(v * 0.99);
+            data[idx + 2] = Math.round(v * 0.95);
+            data[idx + 3] = 255;
+          }
+        }
+        const tex = new THREE.DataTexture(data, s, s, THREE.RGBAFormat);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.needsUpdate = true;
+        return tex;
+      };
+
+      const createHazardStripeTexture = (c1: [number, number, number], c2: [number, number, number]) => {
+        const s = 64;
+        const data = new Uint8Array(s * s * 4);
+        for (let y = 0; y < s; y++) {
+          for (let x = 0; x < s; x++) {
+            const idx = (y * s + x) * 4;
+            const stripe = Math.floor((x + y) / 10) % 2 === 0;
+            const col = stripe ? c1 : c2;
+            data[idx] = col[0];
+            data[idx + 1] = col[1];
+            data[idx + 2] = col[2];
+            data[idx + 3] = 255;
+          }
+        }
+        const tex = new THREE.DataTexture(data, s, s, THREE.RGBAFormat);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(2, 1);
+        tex.needsUpdate = true;
+        return tex;
+      };
+
+      const concreteTex = createConcreteTexture();
+      const yellowBlackHazardTex = createHazardStripeTexture([250, 204, 21], [24, 24, 27]);
+      const redWhiteHazardTex = createHazardStripeTexture([220, 38, 38], [241, 245, 249]);
+
+      const concreteMat = new THREE.MeshStandardMaterial({
+        map: concreteTex,
+        roughness: 0.9,
+        metalness: 0.05,
       });
-      const capGeo = new THREE.BoxGeometry(0.54, 0.28, 0.54);
-      const capMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const concreteBaseMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        map: concreteTex,
+        roughness: 0.95,
+        metalness: 0.04,
+      });
+      const lowStripeMat = new THREE.MeshStandardMaterial({
+        map: yellowBlackHazardTex,
+        emissive: 0x261a02,
+        emissiveIntensity: 0.25,
+        roughness: 0.5,
+        metalness: 0.1,
+      });
+
+      // Realistic Concrete Side Pillars (Stepped Plinth + Weathered Column + Hazard Band + Crown)
+      const pillars: THREE.Group[] = [];
+      const pilPlinthGeo = new THREE.BoxGeometry(0.96, 0.55, 0.96);
+      const pilCollarGeo = new THREE.BoxGeometry(0.76, 0.24, 0.76);
+      const pilShaftGeo = new THREE.CylinderGeometry(0.32, 0.36, 3.85, 8);
+      const pilBandGeo = new THREE.CylinderGeometry(0.365, 0.37, 0.3, 8);
+      const pilCrownGeo = new THREE.BoxGeometry(0.86, 0.32, 0.86);
+      const pilLampGeo = new THREE.BoxGeometry(0.46, 0.12, 0.46);
+      const pilLampMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
+
+      const buildConcretePillar = (xPos: number) => {
+        const g = new THREE.Group();
+        const plinth = new THREE.Mesh(pilPlinthGeo, concreteBaseMat);
+        plinth.position.y = 0.275;
+        const collar = new THREE.Mesh(pilCollarGeo, concreteMat);
+        collar.position.y = 0.67;
+        const shaft = new THREE.Mesh(pilShaftGeo, concreteMat);
+        shaft.position.y = 2.68;
+        const band = new THREE.Mesh(pilBandGeo, lowStripeMat);
+        band.position.y = 1.18;
+        const crown = new THREE.Mesh(pilCrownGeo, concreteBaseMat);
+        crown.position.y = 4.66;
+        const lamp = new THREE.Mesh(pilLampGeo, pilLampMat);
+        lamp.position.y = 4.86;
+        g.add(plinth, collar, shaft, band, crown, lamp);
+        g.position.set(xPos, -0.35, 0);
+        return g;
+      };
 
       for (let i = 0; i < 8; i++) {
         const pair = new THREE.Group();
-        const leftP = new THREE.Mesh(pilGeo, pilMat);
-        leftP.position.set(-4.2, 2.0, 0);
-        const leftC = new THREE.Mesh(capGeo, capMat);
-        leftC.position.set(-4.2, 4.4, 0);
-        const rightP = new THREE.Mesh(pilGeo, pilMat);
-        rightP.position.set(4.2, 2.0, 0);
-        const rightC = new THREE.Mesh(capGeo, capMat);
-        rightC.position.set(4.2, 4.4, 0);
-        pair.add(leftP, leftC, rightP, rightC);
+        pair.add(buildConcretePillar(-4.1), buildConcretePillar(4.1));
         pair.position.set(0, 0, -i * 22);
         scene.add(pair);
         pillars.push(pair);
       }
 
-      // Optimized Low-Poly 3D Ball
+      // PBR Hero 3D Ball with Subsurface-Tinted Core + Fresnel Rim Light Shader
       const ballGroup = new THREE.Group();
       const ballMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(BALL_R, 20, 16),
-        new THREE.MeshPhongMaterial({
-          color: 0xff4757,
-          specular: 0xffffff,
-          shininess: 110,
+        new THREE.SphereGeometry(BALL_R, 24, 20),
+        new THREE.MeshStandardMaterial({
+          color: 0xff3b5c,
+          emissive: 0x450a18,
+          emissiveIntensity: 0.45,
+          roughness: 0.2,
+          metalness: 0.22,
         })
       );
+      const fresnelRimMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uRimColor: { value: new THREE.Color(0x38bdf8) },
+          uPower: { value: 2.6 },
+        },
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          void main() {
+            vNormal = normalize(normalMatrix * normal);
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = -mvPos.xyz;
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uRimColor;
+          uniform float uPower;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          void main() {
+            float ndv = max(dot(normalize(vNormal), normalize(vViewPos)), 0.0);
+            float rim = pow(1.0 - ndv, uPower);
+            gl_FragColor = vec4(uRimColor, rim * 0.72);
+          }
+        `,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const rimShell = new THREE.Mesh(
+        new THREE.SphereGeometry(BALL_R * 1.055, 22, 18),
+        fresnelRimMat
+      );
       const stripeGeo3D = new THREE.TorusGeometry(BALL_R * 0.99, 0.055, 8, 20);
-      const stripeMat3D = new THREE.MeshPhongMaterial({
+      const stripeMat3D = new THREE.MeshStandardMaterial({
         color: 0xfacc15,
-        specular: 0xffffff,
-        shininess: 100,
+        emissive: 0x713f12,
+        emissiveIntensity: 0.4,
+        roughness: 0.25,
+        metalness: 0.7,
       });
       const ring1 = new THREE.Mesh(stripeGeo3D, stripeMat3D);
       ring1.rotation.y = Math.PI / 2;
       const ring2 = new THREE.Mesh(stripeGeo3D, stripeMat3D);
-      ballGroup.add(ballMesh, ring1, ring2);
+      ballGroup.add(ballMesh, rimShell, ring1, ring2);
       ballGroup.position.set(0, BALL_R, 0);
       scene.add(ballGroup);
 
@@ -368,16 +641,28 @@ export const BallRushGame: React.FC = () => {
       shadowMesh.position.set(0, 0.02, 0);
       scene.add(shadowMesh);
 
-      // Shared Obstacle & Coin Geometries/Materials (Zero GC leak on infinite run)
-      const obsLowGeo = new THREE.BoxGeometry(1.42, 0.95, 0.85);
-      const obsHighGeo = new THREE.BoxGeometry(1.42, 1.85, 0.85);
-      const obsCapGeo = new THREE.BoxGeometry(1.48, 0.14, 0.9);
-      const obsMat = new THREE.MeshPhongMaterial({
-        color: 0xef4444,
-        specular: 0xffcccc,
-        shininess: 85,
+      // Realistic Concrete Jersey Barriers & Police Roadblocks (Zero GC leak on infinite run)
+      const highStripeMat = new THREE.MeshStandardMaterial({
+        map: redWhiteHazardTex,
+        emissive: 0x280505,
+        emissiveIntensity: 0.3,
+        roughness: 0.45,
+        metalness: 0.1,
       });
-      const obsCapMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+      const beaconAmberMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      const beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const beaconBlueMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+
+      // Stepped Jersey Barrier Geometries
+      const baseFootGeo = new THREE.BoxGeometry(1.54, 0.24, 0.92);
+      const lowBodyGeo = new THREE.BoxGeometry(1.44, 0.52, 0.66);
+      const lowTopGeo = new THREE.BoxGeometry(1.38, 0.22, 0.44);
+      const lowStripeGeo = new THREE.BoxGeometry(1.46, 0.2, 0.48);
+
+      const highBodyGeo = new THREE.BoxGeometry(1.44, 1.32, 0.64);
+      const highTopGeo = new THREE.BoxGeometry(1.38, 0.32, 0.44);
+      const highStripeGeo = new THREE.BoxGeometry(1.46, 0.28, 0.68);
+      const beaconGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.14, 10);
 
       const coinRimGeo = new THREE.TorusGeometry(0.32, 0.055, 8, 16);
       const coinRimMat = new THREE.MeshPhongMaterial({
@@ -411,25 +696,43 @@ export const BallRushGame: React.FC = () => {
 
       for (let i = 0; i < 16; i++) {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(obsLowGeo, obsMat);
-        body.position.y = 0.95 / 2;
-        const cap = new THREE.Mesh(obsCapGeo, obsCapMat);
-        cap.position.y = 0.95 - 0.05;
-        g.add(body, cap);
+        // Low Jumpable Concrete Jersey Barrier with Yellow/Black Hazard Stripes
+        const foot = new THREE.Mesh(baseFootGeo, concreteBaseMat);
+        foot.position.y = 0.12;
+        const body = new THREE.Mesh(lowBodyGeo, concreteMat);
+        body.position.y = 0.48;
+        const top = new THREE.Mesh(lowTopGeo, concreteMat);
+        top.position.y = 0.82;
+        const stripe = new THREE.Mesh(lowStripeGeo, lowStripeMat);
+        stripe.position.y = 0.8;
+        const bL = new THREE.Mesh(beaconGeo, beaconAmberMat);
+        bL.position.set(-0.56, 0.99, 0);
+        const bR = new THREE.Mesh(beaconGeo, beaconAmberMat);
+        bR.position.set(0.56, 0.99, 0);
+        g.add(foot, body, top, stripe, bL, bR);
         g.visible = false;
         scene.add(g);
-        obsLowPool.push({ group: g, w: 1.42, h: 0.95, inUse: false });
+        obsLowPool.push({ group: g, w: 1.46, h: 0.95, inUse: false });
       }
       for (let i = 0; i < 10; i++) {
         const g = new THREE.Group();
-        const body = new THREE.Mesh(obsHighGeo, obsMat);
-        body.position.y = 1.85 / 2;
-        const cap = new THREE.Mesh(obsCapGeo, obsCapMat);
-        cap.position.y = 1.85 - 0.05;
-        g.add(body, cap);
+        // Tall Police / Forces Concrete Roadblock with Red/White Stripes & Red/Blue Beacons
+        const foot = new THREE.Mesh(baseFootGeo, concreteBaseMat);
+        foot.position.y = 0.12;
+        const body = new THREE.Mesh(highBodyGeo, concreteMat);
+        body.position.y = 0.88;
+        const top = new THREE.Mesh(highTopGeo, concreteMat);
+        top.position.y = 1.66;
+        const stripeMid = new THREE.Mesh(highStripeGeo, highStripeMat);
+        stripeMid.position.y = 1.15;
+        const bL = new THREE.Mesh(beaconGeo, beaconRedMat);
+        bL.position.set(-0.56, 1.88, 0);
+        const bR = new THREE.Mesh(beaconGeo, beaconBlueMat);
+        bR.position.set(0.56, 1.88, 0);
+        g.add(foot, body, top, stripeMid, bL, bR);
         g.visible = false;
         scene.add(g);
-        obsHighPool.push({ group: g, w: 1.42, h: 1.85, inUse: false });
+        obsHighPool.push({ group: g, w: 1.46, h: 1.85, inUse: false });
       }
       for (let i = 0; i < 14; i++) {
         const cg = new THREE.Group();
@@ -504,6 +807,10 @@ export const BallRushGame: React.FC = () => {
         elapsed += 0.016 * dt;
         const t = elapsed;
         const s = simRef.current;
+
+        // Animate scrolling water caustics & planar reflection shimmer along the deck
+        pbr.causticsMap.offset.y = -t * 0.22;
+        pbr.causticsMap.offset.x = Math.sin(t * 0.55) * 0.08;
 
         if (s.playing) {
           // Faster continuous speed scaling with delta-time

@@ -8,10 +8,11 @@ import { BlinzoSplash, InAppUpdatePrompt, OfflineGate } from '@/components';
 import { GameLaunchModal } from '@/components/GameLaunchModal';
 import { BlinzoProvider, useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors } from '@/theme';
+import { Colors, DarkColors } from '@/theme';
 
 const AppNavigatorWithSplash: React.FC = () => {
-  const { isReady } = useBlinzo();
+  const { isReady, isDark } = useBlinzo();
+  const bg = isDark ? DarkColors.background : Colors.background;
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [splashMounted, setSplashMounted] = useState(true);
 
@@ -32,11 +33,11 @@ const AppNavigatorWithSplash: React.FC = () => {
 
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: Colors.background },
+          contentStyle: { backgroundColor: bg },
           animation: 'slide_from_right',
         }}
       >

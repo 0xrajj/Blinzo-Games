@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Spacing, Typography } from '@/theme';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { CoinBadge } from './CoinBadge';
 
@@ -15,20 +15,21 @@ export const BlinzoHeader: React.FC<BlinzoHeaderProps> = ({
   subtitle,
   isBrand = false,
 }) => {
-  const { coins } = useBlinzo();
+  const { coins, isDark } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
 
   return (
     <View style={styles.container}>
       <View style={styles.titleBlock}>
         {isBrand ? (
           <View style={styles.brandRow}>
-            <Text style={styles.brandPlay}>Blin</Text>
+            <Text style={[styles.brandPlay, { color: palette.textPrimary }]}>Blin</Text>
             <Text style={styles.brandVerse}>zo</Text>
           </View>
         ) : (
-          <Text style={[Typography.screenTitle, styles.title]}>{title}</Text>
+          <Text style={[Typography.screenTitle, styles.title, { color: palette.textPrimary }]}>{title}</Text>
         )}
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        {subtitle ? <Text style={[styles.subtitle, { color: palette.textSecondary }]}>{subtitle}</Text> : null}
       </View>
       <CoinBadge coins={coins} />
     </View>

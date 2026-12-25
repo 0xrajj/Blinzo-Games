@@ -14,11 +14,12 @@ import { useBlinzo } from '@/context/BlinzoContext';
 import { GAMES_BY_ID } from '@/games/registry';
 import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
 export const ChallengesScreen: React.FC = () => {
   const scrollRef = useSmoothScrollToTop();
-  const { dailyChallenges, claimDailyChallenge } = useBlinzo();
+  const { dailyChallenges, isDark, claimDailyChallenge } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
 
   return (
     <UniverseBackground>
@@ -31,9 +32,14 @@ export const ChallengesScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
-          <View style={styles.banner}>
+          <View
+            style={[
+              styles.banner,
+              isDark && { backgroundColor: '#252116', borderColor: '#6B4E16' },
+            ]}
+          >
             <Ionicons name="calendar" size={20} color={Colors.yellow} />
-            <Text style={styles.bannerText}>
+            <Text style={[styles.bannerText, isDark && { color: '#FDE68A' }]}>
               Daily Quests ({dailyChallenges.dateKey}) — Saved locally on your device
             </Text>
           </View>
@@ -42,13 +48,26 @@ export const ChallengesScreen: React.FC = () => {
             const game = GAMES_BY_ID[challenge.gameId];
             const ratio = Math.min(1, challenge.currentCount / challenge.targetCount);
             return (
-              <View key={challenge.id} style={[styles.card, Shadows.card]}>
+              <View
+                key={challenge.id}
+                style={[
+                  styles.card,
+                  Shadows.card,
+                  isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+                ]}
+              >
                 <View style={styles.cardTop}>
                   <GameArtwork gameId={challenge.gameId} size={56} />
                   <View style={styles.meta}>
-                    <Text style={styles.gameLabel}>{game?.title ?? 'Mini-Game'}</Text>
-                    <Text style={[Typography.cardTitle, styles.title]}>{challenge.title}</Text>
-                    <Text style={styles.desc}>{challenge.description}</Text>
+                    <Text style={[styles.gameLabel, isDark && { color: '#38BDF8' }]}>
+                      {game?.title ?? 'Mini-Game'}
+                    </Text>
+                    <Text style={[Typography.cardTitle, styles.title, { color: palette.textPrimary }]}>
+                      {challenge.title}
+                    </Text>
+                    <Text style={[styles.desc, { color: palette.textSecondary }]}>
+                      {challenge.description}
+                    </Text>
                   </View>
                 </View>
 
@@ -61,15 +80,22 @@ export const ChallengesScreen: React.FC = () => {
                         : [Colors.yellow, Colors.orange]
                     }
                   />
-                  <Text style={styles.progressText}>
+                  <Text style={[styles.progressText, { color: palette.textPrimary }]}>
                     {challenge.currentCount}/{challenge.targetCount}
                   </Text>
                 </View>
 
                 <View style={styles.footer}>
-                  <View style={styles.rewardBadge}>
+                  <View
+                    style={[
+                      styles.rewardBadge,
+                      isDark && { backgroundColor: '#2A2315', borderColor: '#6B4E16' },
+                    ]}
+                  >
                     <Ionicons name="star" size={14} color={Colors.yellow} />
-                    <Text style={styles.rewardText}>+{challenge.rewardCoins} PlayCoins</Text>
+                    <Text style={[styles.rewardText, isDark && { color: '#FDE047' }]}>
+                      +{challenge.rewardCoins} PlayCoins
+                    </Text>
                   </View>
 
                   {challenge.claimed ? (
@@ -87,8 +113,10 @@ export const ChallengesScreen: React.FC = () => {
                       }}
                     />
                   ) : (
-                    <View style={styles.pendingPill}>
-                      <Text style={styles.pendingText}>In Progress</Text>
+                    <View style={[styles.pendingPill, isDark && { backgroundColor: palette.surfaceLight }]}>
+                      <Text style={[styles.pendingText, { color: palette.textSecondary }]}>
+                        In Progress
+                      </Text>
                     </View>
                   )}
                 </View>

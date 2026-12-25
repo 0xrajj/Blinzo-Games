@@ -7,7 +7,7 @@ import { useBlinzo } from '@/context/BlinzoContext';
 import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
 import { AudioService } from '@/services/audio/audioService';
 import { UpdateService } from '@/services/update/updateService';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GraphicsQuality, TargetFps } from '@/types';
 import { getDeviceDisplayProfile, measureDisplayHz } from '@/utils/deviceCapabilities';
 
@@ -36,30 +36,37 @@ const SettingToggleRow: React.FC<SettingToggleRowProps> = ({
   description,
   value,
   onValueChange,
-}) => (
-  <View style={styles.row}>
-    <View style={[styles.rowIcon, { backgroundColor: `${iconColor}26` }]}>
-      <Ionicons name={icon} size={20} color={iconColor} />
+}) => {
+  const { isDark } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
+  return (
+    <View style={styles.row}>
+      <View style={[styles.rowIcon, { backgroundColor: `${iconColor}26` }]}>
+        <Ionicons name={icon} size={20} color={iconColor} />
+      </View>
+      <View style={styles.rowText}>
+        <Text style={[Typography.cardTitle, styles.rowTitle, { color: palette.textPrimary }]}>
+          {label}
+        </Text>
+        <Text style={[styles.rowDesc, { color: palette.textSecondary }]}>{description}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={(next) => {
+          AudioService.playEffect('tap');
+          onValueChange(next);
+        }}
+        trackColor={{ false: isDark ? '#334155' : 'rgba(148,163,184,0.35)', true: Colors.mint }}
+        thumbColor="#FFFFFF"
+      />
     </View>
-    <View style={styles.rowText}>
-      <Text style={[Typography.cardTitle, styles.rowTitle]}>{label}</Text>
-      <Text style={styles.rowDesc}>{description}</Text>
-    </View>
-    <Switch
-      value={value}
-      onValueChange={(next) => {
-        AudioService.playEffect('tap');
-        onValueChange(next);
-      }}
-      trackColor={{ false: 'rgba(255,255,255,0.2)', true: Colors.mint }}
-      thumbColor={Colors.cardLight}
-    />
-  </View>
-);
+  );
+};
 
 export const SettingsScreen: React.FC = () => {
   const scrollRef = useSmoothScrollToTop();
-  const { settings, updateSettings, resetAllData } = useBlinzo();
+  const { settings, isDark, updateSettings, resetAllData } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
   const [measuredHz, setMeasuredHz] = useState<number | undefined>(undefined);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
@@ -148,9 +155,38 @@ export const SettingsScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
+          {/* Appearance (Matte Dark Mode) */}
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
+            Appearance
+          </Text>
+          <View
+            style={[
+              styles.card,
+              Shadows.card,
+              isDark && { backgroundColor: DarkColors.surface, borderColor: DarkColors.borderSubtle },
+            ]}
+          >
+            <SettingToggleRow
+              icon="moon"
+              iconColor="#38BDF8"
+              label="Matte Dark Mode"
+              description="Soft charcoal graphite UI for comfortable viewing"
+              value={isDark}
+              onValueChange={(dark) => updateSettings({ themeMode: dark ? 'dark' : 'light' })}
+            />
+          </View>
+
           {/* Audio & Haptics */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Audio & Feel</Text>
-          <View style={[styles.card, Shadows.card]}>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
+            Audio & Feel
+          </Text>
+          <View
+            style={[
+              styles.card,
+              Shadows.card,
+              isDark && { backgroundColor: DarkColors.surface, borderColor: DarkColors.borderSubtle },
+            ]}
+          >
             <SettingToggleRow
               icon="volume-high"
               iconColor={Colors.cyanLight}
@@ -180,23 +216,23 @@ export const SettingsScreen: React.FC = () => {
           </View>
 
           {/* Graphics & FPS */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Graphics & FPS</Text>
-          <View style={[styles.card, Shadows.card]}>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Graphics & FPS</Text>
+          <View style={[styles.card, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
             <View style={styles.deviceBanner}>
-              <Ionicons name="hardware-chip" size={18} color={Colors.electricBlue} />
+              <Ionicons name="hardware-chip" size={18} color={isDark ? '#38BDF8' : Colors.electricBlue} />
               <View style={styles.deviceBannerText}>
-                <Text style={styles.deviceTier}>{profile.deviceTierLabel}</Text>
-                <Text style={styles.deviceSpecs}>
+                <Text style={[styles.deviceTier, { color: palette.textPrimary }]}>{profile.deviceTierLabel}</Text>
+                <Text style={[styles.deviceSpecs, { color: palette.textSecondary }]}>
                   {profile.physicalWidth}×{profile.physicalHeight} • {profile.pixelRatio}x DPR • Up
                   to {profile.maxFps} FPS
                 </Text>
               </View>
             </View>
 
-            <View style={styles.divider} />
+            <View style={[styles.divider, isDark && { backgroundColor: palette.borderSubtle }]} />
 
-            <Text style={styles.selectorLabel}>
-              GRAPHICS QUALITY — <Text style={styles.selectorActiveVal}>{activeGraphics.label} ({activeGraphics.sub})</Text>
+            <Text style={[styles.selectorLabel, { color: palette.textSecondary }]}>
+              GRAPHICS QUALITY — <Text style={[styles.selectorActiveVal, isDark && { color: '#38BDF8' }]}>{activeGraphics.label} ({activeGraphics.sub})</Text>
             </Text>
             <View style={styles.pillRow}>
               {GRAPHICS_OPTIONS.map((opt) => {
@@ -208,12 +244,16 @@ export const SettingsScreen: React.FC = () => {
                       AudioService.playEffect('tap');
                       updateSettings({ graphicsQuality: opt.id });
                     }}
-                    style={[styles.pillBtn, selected && styles.pillActive]}
+                    style={[
+                      styles.pillBtn,
+                      isDark && !selected && { backgroundColor: palette.surfaceLight, borderColor: palette.borderSubtle },
+                      selected && styles.pillActive,
+                    ]}
                   >
-                    <Text style={[styles.pillTitle, selected && styles.pillTitleActive]}>
+                    <Text style={[styles.pillTitle, isDark && !selected && { color: palette.textPrimary }, selected && styles.pillTitleActive]}>
                       {opt.label}
                     </Text>
-                    <Text style={[styles.pillSub, selected && styles.pillSubActive]}>
+                    <Text style={[styles.pillSub, isDark && !selected && { color: palette.textSecondary }, selected && styles.pillSubActive]}>
                       {opt.sub}
                     </Text>
                   </Pressable>
@@ -221,10 +261,10 @@ export const SettingsScreen: React.FC = () => {
               })}
             </View>
 
-            <View style={styles.divider} />
+            <View style={[styles.divider, isDark && { backgroundColor: palette.borderSubtle }]} />
 
-            <Text style={styles.selectorLabel}>
-              FRAME RATE — <Text style={styles.selectorActiveVal}>{activeFps} FPS</Text>
+            <Text style={[styles.selectorLabel, { color: palette.textSecondary }]}>
+              FRAME RATE — <Text style={[styles.selectorActiveVal, isDark && { color: '#38BDF8' }]}>{activeFps} FPS</Text>
             </Text>
             <View style={styles.pillRow}>
               {profile.availableFps.map((fps) => {
@@ -236,12 +276,16 @@ export const SettingsScreen: React.FC = () => {
                       AudioService.playEffect('tap');
                       updateSettings({ targetFps: fps });
                     }}
-                    style={[styles.pillBtn, selected && styles.pillActiveMint]}
+                    style={[
+                      styles.pillBtn,
+                      isDark && !selected && { backgroundColor: palette.surfaceLight, borderColor: palette.borderSubtle },
+                      selected && styles.pillActiveMint,
+                    ]}
                   >
-                    <Text style={[styles.pillTitle, selected && styles.pillTitleActive]}>
+                    <Text style={[styles.pillTitle, isDark && !selected && { color: palette.textPrimary }, selected && styles.pillTitleActive]}>
                       {fps} FPS
                     </Text>
-                    <Text style={[styles.pillSub, selected && styles.pillSubActive]}>
+                    <Text style={[styles.pillSub, isDark && !selected && { color: palette.textSecondary }, selected && styles.pillSubActive]}>
                       {fps === 120 ? 'Ultra Smooth' : fps === 90 ? 'Smooth' : 'Standard'}
                     </Text>
                   </Pressable>
@@ -251,21 +295,21 @@ export const SettingsScreen: React.FC = () => {
           </View>
 
           {/* Privacy & Offline */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Privacy & App Info</Text>
-          <View style={[styles.card, Shadows.card]}>
+          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Privacy & App Info</Text>
+          <View style={[styles.card, Shadows.card, isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle }]}>
             <View style={styles.infoBlock}>
-              <Text style={[Typography.cardTitle, styles.rowTitle]}>Private & Online-Verified</Text>
-              <Text style={styles.rowDesc}>
+              <Text style={[Typography.cardTitle, styles.rowTitle, { color: palette.textPrimary }]}>Private & Online-Verified</Text>
+              <Text style={[styles.rowDesc, { color: palette.textSecondary }]}>
                 Blinzo requires no login and no account. An active internet connection is required
                 to play, while all scores, coins, and progress stay saved locally on your device.
               </Text>
             </View>
-            <View style={styles.divider} />
+            <View style={[styles.divider, isDark && { backgroundColor: palette.borderSubtle }]} />
             <View style={styles.metaRow}>
-              <Text style={styles.metaLabel}>Version</Text>
-              <Text style={styles.metaValue}>{UpdateService.getCurrentVersion()}</Text>
+              <Text style={[styles.metaLabel, { color: palette.textSecondary }]}>Version</Text>
+              <Text style={[styles.metaValue, { color: palette.textPrimary }]}>{UpdateService.getCurrentVersion()}</Text>
             </View>
-            <View style={styles.divider} />
+            <View style={[styles.divider, isDark && { backgroundColor: palette.borderSubtle }]} />
             <Pressable
               onPress={() => {
                 void handleCheckUpdates();
@@ -274,17 +318,17 @@ export const SettingsScreen: React.FC = () => {
               style={styles.updateRow}
             >
               <View style={[styles.rowIcon, { backgroundColor: '#10B98120' }]}>
-                <Ionicons name="cloud-download-outline" size={20} color={Colors.mintDark} />
+                <Ionicons name="cloud-download-outline" size={20} color={Colors.mint} />
               </View>
               <View style={styles.rowText}>
-                <Text style={[Typography.cardTitle, styles.rowTitle]}>
+                <Text style={[Typography.cardTitle, styles.rowTitle, { color: palette.textPrimary }]}>
                   {checkingUpdate ? 'Checking Play Store...' : 'Check for Updates'}
                 </Text>
-                <Text style={styles.rowDesc}>Check if a newer version is live on Play Store</Text>
+                <Text style={[styles.rowDesc, { color: palette.textSecondary }]}>Check if a newer version is live on Play Store</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+              <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
             </Pressable>
-            <View style={styles.divider} />
+            <View style={[styles.divider, isDark && { backgroundColor: palette.borderSubtle }]} />
             <Pressable
               onPress={() => {
                 void handleOpenPrivacyPolicy();
@@ -292,13 +336,13 @@ export const SettingsScreen: React.FC = () => {
               style={styles.updateRow}
             >
               <View style={[styles.rowIcon, { backgroundColor: '#2563EB20' }]}>
-                <Ionicons name="shield-checkmark-outline" size={20} color={Colors.electricBlue} />
+                <Ionicons name="shield-checkmark-outline" size={20} color={isDark ? '#38BDF8' : Colors.electricBlue} />
               </View>
               <View style={styles.rowText}>
-                <Text style={[Typography.cardTitle, styles.rowTitle]}>Privacy Policy</Text>
-                <Text style={styles.rowDesc}>Read how Blinzo handles data & privacy</Text>
+                <Text style={[Typography.cardTitle, styles.rowTitle, { color: palette.textPrimary }]}>Privacy Policy</Text>
+                <Text style={[styles.rowDesc, { color: palette.textSecondary }]}>Read how Blinzo handles data & privacy</Text>
               </View>
-              <Ionicons name="open-outline" size={18} color={Colors.textMuted} />
+              <Ionicons name="open-outline" size={18} color={palette.textMuted} />
             </Pressable>
           </View>
 

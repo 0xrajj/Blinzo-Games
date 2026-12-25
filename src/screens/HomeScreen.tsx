@@ -16,14 +16,15 @@ import {
 import { useBlinzo } from '@/context/BlinzoContext';
 import { GAMES_BY_ID, GAMES_REGISTRY } from '@/games/registry';
 import { useSmoothScrollToTop } from '@/hooks/useSmoothScrollToTop';
-import { Colors, Gradients, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Gradients, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GameId } from '@/types';
 
 export const HomeScreen: React.FC = () => {
   const router = useRouter();
   const scrollRef = useSmoothScrollToTop();
-  const { highScores, recentGames, dailyChallenges, achievements, cosmetics, requestLaunchGame, markGameOpened } =
+  const { highScores, recentGames, dailyChallenges, achievements, cosmetics, isDark, requestLaunchGame, markGameOpened } =
     useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
 
   const featuredGames = useMemo(() => GAMES_REGISTRY.filter((g) => g.isFeatured), []);
   const twoPlayerGames = useMemo(() => GAMES_REGISTRY.filter((g) => g.isTwoPlayer), []);
@@ -95,7 +96,7 @@ export const HomeScreen: React.FC = () => {
           {recentList.length > 0 ? (
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Jump Back In</Text>
+                <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Jump Back In</Text>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 {recentList.map((game) => (
@@ -116,11 +117,11 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.sectionHeader}>
               <View style={styles.kidsTitleRow}>
                 <Ionicons name="people" size={20} color={Colors.electricBlue} />
-                <Text style={[Typography.sectionTitle, styles.sectionTitle]}>
+                <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
                   2-Player Party Arena
                 </Text>
               </View>
-              <Text style={styles.seeAll} onPress={() => router.push('/(tabs)/games')}>
+              <Text style={[styles.seeAll, isDark && { color: '#38BDF8' }]} onPress={() => router.push('/(tabs)/games')}>
                 See All
               </Text>
             </View>
@@ -142,11 +143,11 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.sectionHeader}>
               <View style={styles.kidsTitleRow}>
                 <Ionicons name="school" size={20} color={Colors.mintDark} />
-                <Text style={[Typography.sectionTitle, styles.sectionTitle]}>
+                <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
                   Kids & Brain Zone
                 </Text>
               </View>
-              <Text style={styles.seeAll} onPress={() => router.push('/(tabs)/games')}>
+              <Text style={[styles.seeAll, isDark && { color: '#38BDF8' }]} onPress={() => router.push('/(tabs)/games')}>
                 See All
               </Text>
             </View>
@@ -166,8 +167,8 @@ export const HomeScreen: React.FC = () => {
           {/* Featured Games */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Featured Worlds</Text>
-              <Text style={styles.seeAll} onPress={() => router.push('/(tabs)/games')}>
+              <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Featured Worlds</Text>
+              <Text style={[styles.seeAll, isDark && { color: '#38BDF8' }]} onPress={() => router.push('/(tabs)/games')}>
                 See All
               </Text>
             </View>
@@ -188,21 +189,27 @@ export const HomeScreen: React.FC = () => {
           {topChallenge ? (
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
-                <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Daily Challenge</Text>
-                <Text style={styles.seeAll} onPress={() => router.push('/(tabs)/challenges')}>
+                <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Daily Challenge</Text>
+                <Text style={[styles.seeAll, isDark && { color: '#38BDF8' }]} onPress={() => router.push('/(tabs)/challenges')}>
                   All Quests
                 </Text>
               </View>
-              <View style={[styles.glassCard, Shadows.card]}>
+              <View
+                style={[
+                  styles.glassCard,
+                  Shadows.card,
+                  isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+                ]}
+              >
                 <View style={styles.challengeTop}>
                   <View style={styles.challengeIcon}>
                     <Ionicons name="flame" size={20} color={Colors.orange} />
                   </View>
                   <View style={styles.challengeMeta}>
-                    <Text style={[Typography.cardTitle, styles.cardTitleLight]}>
+                    <Text style={[Typography.cardTitle, styles.cardTitleLight, { color: palette.textPrimary }]}>
                       {topChallenge.title}
                     </Text>
-                    <Text style={styles.cardDesc}>{topChallenge.description}</Text>
+                    <Text style={[styles.cardDesc, { color: palette.textSecondary }]}>{topChallenge.description}</Text>
                   </View>
                   <View style={styles.rewardTag}>
                     <Text style={styles.rewardTagText}>+{topChallenge.rewardCoins}</Text>
@@ -213,7 +220,7 @@ export const HomeScreen: React.FC = () => {
                     progress={topChallenge.currentCount / topChallenge.targetCount}
                     colors={[Colors.yellow, Colors.orange]}
                   />
-                  <Text style={styles.progressLabel}>
+                  <Text style={[styles.progressLabel, { color: palette.textPrimary }]}>
                     {topChallenge.currentCount}/{topChallenge.targetCount}
                   </Text>
                 </View>
@@ -224,7 +231,7 @@ export const HomeScreen: React.FC = () => {
           {/* Popular Games */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[Typography.sectionTitle, styles.sectionTitle]}>Popular Picks</Text>
+              <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>Popular Picks</Text>
             </View>
             {popularGames.map((game) => (
               <GameCard
@@ -238,16 +245,22 @@ export const HomeScreen: React.FC = () => {
 
           {/* Achievement Highlight */}
           <View style={styles.section}>
-            <View style={[styles.glassCard, Shadows.card]}>
+            <View
+              style={[
+                styles.glassCard,
+                Shadows.card,
+                isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+              ]}
+            >
               <View style={styles.achieveRow}>
                 <View style={styles.achieveIcon}>
                   <Ionicons name="ribbon" size={24} color={Colors.yellow} />
                 </View>
                 <View style={styles.achieveInfo}>
-                  <Text style={[Typography.cardTitle, styles.cardTitleLight]}>
+                  <Text style={[Typography.cardTitle, styles.cardTitleLight, { color: palette.textPrimary }]}>
                     {unlockedAchievements} / {achievements.length} Achievements
                   </Text>
-                  <Text style={styles.cardDesc}>
+                  <Text style={[styles.cardDesc, { color: palette.textSecondary }]}>
                     Earn PlayCoins and unlock cosmic cosmetics in Rewards!
                   </Text>
                 </View>

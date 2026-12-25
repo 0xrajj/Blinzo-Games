@@ -33,6 +33,7 @@ interface GameResultPayload {
 
 interface BlinzoContextValue {
   isReady: boolean;
+  isDark: boolean;
   settings: AppSettings;
   coins: number;
   highScores: HighScoreMap;
@@ -335,9 +336,11 @@ export const BlinzoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCosmetics(DEFAULT_COSMETICS);
   }, []);
 
+  const isDark = settings.themeMode === 'dark';
   const contextValue = useMemo<BlinzoContextValue>(
     () => ({
       isReady,
+      isDark,
       settings,
       coins,
       highScores,
@@ -363,6 +366,7 @@ export const BlinzoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }),
     [
       isReady,
+      isDark,
       settings,
       coins,
       highScores,
