@@ -84,10 +84,15 @@ function createProceduralTrackTextures() {
       const edgeDist = Math.min(u, 1 - u);
       const ao = 0.62 + 0.38 * Math.min(1, edgeDist / 0.18);
 
-      // Slate-navy brushed deck albedo with edge AO baked in
-      albedoData[idx] = Math.round((22 + h * 26) * ao);
-      albedoData[idx + 1] = Math.round((34 + h * 34) * ao);
-      albedoData[idx + 2] = Math.round((56 + h * 42) * ao);
+      // Realistic weathered asphalt / concrete highway albedo with edge AO & subtle lane wear
+      const laneWear =
+        Math.exp(-Math.pow((u - 0.16) / 0.08, 2)) * 10 +
+        Math.exp(-Math.pow((u - 0.5) / 0.09, 2)) * 10 +
+        Math.exp(-Math.pow((u - 0.84) / 0.08, 2)) * 10;
+      const roadBase = 52 + h * 34 - laneWear;
+      albedoData[idx] = Math.round(roadBase * ao);
+      albedoData[idx + 1] = Math.round((roadBase + 1) * ao);
+      albedoData[idx + 2] = Math.round((roadBase + 3) * ao);
       albedoData[idx + 3] = 255;
 
       // Tangent-space Normal Map from height gradients
@@ -95,7 +100,7 @@ function createProceduralTrackTextures() {
       const hR = heightField[y * size + ((x + 1) % size)];
       const hD = heightField[((y - 1 + size) % size) * size + x];
       const hU = heightField[((y + 1) % size) * size + x];
-      const strength = 2.6;
+      const strength = 3.1;
       let nx = (hL - hR) * strength;
       let ny = (hD - hU) * strength;
       let nz = 1.0;
@@ -105,8 +110,8 @@ function createProceduralTrackTextures() {
       normalData[idx + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
       normalData[idx + 3] = 255;
 
-      // Roughness Map (glossy planar reflection feel with micro-grain)
-      const rough = Math.round((0.18 + (1 - h) * 0.34) * 255);
+      // Roughness Map (authentic matte asphalt grain with subtle tire-track sheen)
+      const rough = Math.round((0.68 + (1 - h) * 0.24 - laneWear * 0.01) * 255);
       roughData[idx] = rough;
       roughData[idx + 1] = rough;
       roughData[idx + 2] = rough;
@@ -393,69 +398,69 @@ export const BallRushGame: React.FC = () => {
       // Procedural PBR Track Textures (Noise Albedo + AO, Normal Map, Roughness Map, Caustics)
       const pbr = createProceduralTrackTextures();
 
-      // Infinite Recycled Track Segments
+      // Infinite Recycled Concrete / Asphalt Highway Bridge Segments
       const trackSegments: THREE.Group[] = [];
-      const deckGeo = new THREE.BoxGeometry(TRACK_HALF_W * 2, 0.4, SEG_LEN);
+      const deckGeo = new THREE.BoxGeometry(TRACK_HALF_W * 2, 0.45, SEG_LEN);
       const deckMat = new THREE.MeshStandardMaterial({
         map: pbr.albedoMap,
         normalMap: pbr.normalMap,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(1.05, 1.05),
         roughnessMap: pbr.roughnessMap,
-        roughness: 0.38,
-        metalness: 0.52,
+        roughness: 0.84,
+        metalness: 0.08,
       });
-      // Scrolling water-caustics / glossy reflection sheen plane
+      // Subtle wet-asphalt reflection sheen
       const causticGeo = new THREE.PlaneGeometry(TRACK_HALF_W * 2, SEG_LEN);
       const causticMat = new THREE.MeshBasicMaterial({
         map: pbr.causticsMap,
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.08,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
 
-      const railGeo = new THREE.BoxGeometry(0.18, 0.28, SEG_LEN);
+      // Concrete Bridge Curb Parapets + Yellow Shoulder Line
+      const railGeo = new THREE.BoxGeometry(0.32, 0.44, SEG_LEN);
       const railMat = new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0ea5e9,
-        emissiveIntensity: 1.4,
-        roughness: 0.18,
-        metalness: 0.6,
+        color: 0x94a3b8,
+        map: pbr.albedoMap,
+        roughness: 0.92,
+        metalness: 0.05,
       });
-      // Zero-cost emissive bloom halo strips along rails
-      const bloomStripGeo = new THREE.PlaneGeometry(0.68, SEG_LEN);
-      const bloomStripMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.22,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const stripeGeo = new THREE.BoxGeometry(0.08, 0.02, SEG_LEN * 0.65);
-      const stripeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+      const curbStripeGeo = new THREE.BoxGeometry(0.09, 0.02, SEG_LEN);
+      const curbStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+      // Classic dashed white highway lane dividers
+      const dashGeo = new THREE.BoxGeometry(0.09, 0.02, 3.6);
+      const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
 
       for (let i = 0; i < SEG_COUNT; i++) {
         const seg = new THREE.Group();
         const deck = new THREE.Mesh(deckGeo, deckMat);
-        deck.position.y = -0.2;
+        deck.position.y = -0.225;
         const causticLayer = new THREE.Mesh(causticGeo, causticMat);
         causticLayer.rotation.x = -Math.PI / 2;
         causticLayer.position.y = 0.008;
+        // Concrete curbs on both sides of the bridge
         const rL = new THREE.Mesh(railGeo, railMat);
-        rL.position.set(-TRACK_HALF_W - 0.09, 0.14, 0);
+        rL.position.set(-TRACK_HALF_W - 0.16, 0.16, 0);
         const rR = new THREE.Mesh(railGeo, railMat);
-        rR.position.set(TRACK_HALF_W + 0.09, 0.14, 0);
-        const bL = new THREE.Mesh(bloomStripGeo, bloomStripMat);
-        bL.rotation.x = -Math.PI / 2;
-        bL.position.set(-TRACK_HALF_W - 0.09, 0.02, 0);
-        const bR = new THREE.Mesh(bloomStripGeo, bloomStripMat);
-        bR.rotation.x = -Math.PI / 2;
-        bR.position.set(TRACK_HALF_W + 0.09, 0.02, 0);
-        const sL = new THREE.Mesh(stripeGeo, stripeMat);
-        sL.position.set(-0.9, 0.015, 0);
-        const sR = new THREE.Mesh(stripeGeo, stripeMat);
-        sR.position.set(0.9, 0.015, 0);
-        seg.add(deck, causticLayer, rL, rR, bL, bR, sL, sR);
+        rR.position.set(TRACK_HALF_W + 0.16, 0.16, 0);
+        // Solid yellow shoulder edge lines
+        const shL = new THREE.Mesh(curbStripeGeo, curbStripeMat);
+        shL.position.set(-TRACK_HALF_W + 0.12, 0.015, 0);
+        const shR = new THREE.Mesh(curbStripeGeo, curbStripeMat);
+        shR.position.set(TRACK_HALF_W - 0.12, 0.015, 0);
+        seg.add(deck, causticLayer, rL, rR, shL, shR);
+
+        // Dashed white highway lane dividers between the 3 lanes
+        for (let zOff = -12; zOff <= 12; zOff += 8) {
+          const dL = new THREE.Mesh(dashGeo, dashMat);
+          dL.position.set(-0.9, 0.016, zOff);
+          const dR = new THREE.Mesh(dashGeo, dashMat);
+          dR.position.set(0.9, 0.016, zOff);
+          seg.add(dL, dR);
+        }
+
         seg.position.set(0, 0, -i * SEG_LEN + 10);
         scene.add(seg);
         trackSegments.push(seg);
@@ -694,6 +699,28 @@ export const BallRushGame: React.FC = () => {
       const obsHighPool: PooledObs[] = [];
       const coinPool: PooledCoin[] = [];
 
+      // Pre-allocated concrete crack rubble chunks (burst outward when ball smashes a roadblock!)
+      type RubblePiece = {
+        mesh: THREE.Mesh;
+        vx: number;
+        vy: number;
+        vz: number;
+        rx: number;
+        ry: number;
+        active: boolean;
+      };
+      const rubbleGeo = new THREE.BoxGeometry(0.24, 0.2, 0.22);
+      const rubblePool: RubblePiece[] = [];
+      for (let i = 0; i < 18; i++) {
+        const rm = new THREE.Mesh(rubbleGeo, i % 3 === 0 ? concreteBaseMat : concreteMat);
+        rm.visible = false;
+        scene.add(rm);
+        rubblePool.push({ mesh: rm, vx: 0, vy: 0, vz: 0, rx: 0, ry: 0, active: false });
+      }
+      let crashTimer = 0; // >0 while watching the concrete wall crack & shatter before Game Over
+      let crashShake = 0;
+      let pendingGameOver: { finalScore: number; earnedCoins: number; dist: number } | null = null;
+
       for (let i = 0; i < 16; i++) {
         const g = new THREE.Group();
         // Low Jumpable Concrete Jersey Barrier with Yellow/Black Hazard Stripes
@@ -875,20 +902,38 @@ export const BallRushGame: React.FC = () => {
                 s.playing = false;
                 crashed = true;
                 AudioService.playEffect('gameover');
+                void AudioService.playHaptic('heavy');
+
+                // Crack & shatter the struck concrete barrier + spawn flying concrete rubble!
+                const cx = om.group.position.x;
+                const cz = om.group.position.z;
+                om.group.rotation.x = -0.22;
+                om.group.rotation.z = (s.x >= cx ? -1 : 1) * 0.16;
+                om.group.position.y = -0.1;
+
+                for (const rb of rubblePool) {
+                  rb.active = true;
+                  rb.mesh.visible = true;
+                  rb.mesh.position.set(
+                    cx + (Math.random() - 0.5) * 1.1,
+                    0.35 + Math.random() * (om.h * 0.75),
+                    cz + (Math.random() - 0.5) * 0.35
+                  );
+                  const sc = 0.65 + Math.random() * 0.9;
+                  rb.mesh.scale.set(sc, sc, sc);
+                  rb.vx = (Math.random() - 0.5) * 0.32;
+                  rb.vy = 0.14 + Math.random() * 0.24;
+                  rb.vz = -0.12 - Math.random() * 0.32;
+                  rb.rx = (Math.random() - 0.5) * 0.32;
+                  rb.ry = (Math.random() - 0.5) * 0.32;
+                }
+
+                crashTimer = 0.85;
+                crashShake = 0.42;
                 const finalScore = s.score + Math.floor(dist);
                 const earnedCoins = Math.max(2, s.coinsCollected * 2 + Math.floor(dist / 60));
+                pendingGameOver = { finalScore, earnedCoins, dist };
                 setScore(finalScore);
-                recordGameResult({
-                  gameId: 'ballRush',
-                  score: finalScore,
-                  coinsEarned: earnedCoins,
-                  won: dist >= 180,
-                });
-                setOverlay({
-                  visible: true,
-                  mode: 'gameover',
-                  coinsEarned: earnedCoins,
-                });
                 break;
               }
             }
@@ -949,7 +994,45 @@ export const BallRushGame: React.FC = () => {
           }
         }
 
-        camera.position.set(s.x * 0.45, 3.25, s.z + 6.4);
+        // Animate shattered concrete rubble chunks & camera shake after smash
+        if (crashTimer > 0) {
+          crashTimer -= 0.016 * dt;
+          crashShake = Math.max(0, crashShake * 0.88);
+          for (const rb of rubblePool) {
+            if (!rb.active) continue;
+            rb.mesh.position.x += rb.vx * dt;
+            rb.mesh.position.y += rb.vy * dt;
+            rb.mesh.position.z += rb.vz * dt;
+            rb.vy -= 0.016 * dt;
+            if (rb.mesh.position.y < 0.08) {
+              rb.mesh.position.y = 0.08;
+              rb.vy *= -0.32;
+              rb.vx *= 0.72;
+              rb.vz *= 0.72;
+            }
+            rb.mesh.rotation.x += rb.rx * dt;
+            rb.mesh.rotation.y += rb.ry * dt;
+          }
+          if (crashTimer <= 0 && pendingGameOver) {
+            const pg = pendingGameOver;
+            pendingGameOver = null;
+            recordGameResult({
+              gameId: 'ballRush',
+              score: pg.finalScore,
+              coinsEarned: pg.earnedCoins,
+              won: pg.dist >= 180,
+            });
+            setOverlay({
+              visible: true,
+              mode: 'gameover',
+              coinsEarned: pg.earnedCoins,
+            });
+          }
+        }
+
+        const shakeOffsetX = crashShake > 0 ? (Math.random() - 0.5) * crashShake : 0;
+        const shakeOffsetY = crashShake > 0 ? (Math.random() - 0.5) * crashShake * 0.7 : 0;
+        camera.position.set(s.x * 0.45 + shakeOffsetX, 3.25 + shakeOffsetY, s.z + 6.4);
         camera.lookAt(s.x * 0.3, 0.55, s.z - 9);
 
         renderer.render(scene, camera);
@@ -1023,8 +1106,17 @@ export const BallRushGame: React.FC = () => {
         };
 
   return (
-    <UniverseBackground>
-      <SafeAreaView style={styles.safeArea}>
+    <View style={styles.fullRoot}>
+      {/* True Full-Screen Edge-to-Edge 3D Highway Viewport */}
+      <View
+        style={styles.glWrapFull}
+        {...(viewportGestureProps as Record<string, unknown>)}
+      >
+        <GLView key={glKey} style={styles.glView} onContextCreate={onContextCreate} />
+      </View>
+
+      {/* Floating Transparent HUD Overlay */}
+      <SafeAreaView pointerEvents="box-none" style={styles.overlaySafe}>
         <GameHUD
           title="Ball Rush 3D"
           levelLabel={`INFINITE • ${speedMult.toFixed(1)}x`}
@@ -1038,7 +1130,7 @@ export const BallRushGame: React.FC = () => {
         />
 
         {/* Telemetry Card: Distance, Speed & Realistic Coins */}
-        <View style={[styles.telemetryCard, Shadows.card]}>
+        <View pointerEvents="none" style={[styles.telemetryCard, Shadows.card]}>
           <View style={styles.metricChip}>
             <Text style={styles.metricLabel}>DIST</Text>
             <Text style={styles.metricVal}>{distanceM}m</Text>
@@ -1055,99 +1147,86 @@ export const BallRushGame: React.FC = () => {
           </Animated.View>
         </View>
 
-        {/* Full-Screen 3D Viewport */}
-        <View
-          style={[styles.glWrap, Shadows.floating]}
-          {...(viewportGestureProps as Record<string, unknown>)}
-        >
-          <GLView key={glKey} style={styles.glView} onContextCreate={onContextCreate} />
-          <View pointerEvents="none" style={styles.tapPromptPill}>
+        <View pointerEvents="none" style={styles.bottomHintWrap}>
+          <View style={styles.tapPromptPill}>
             <Ionicons name="swap-vertical" size={14} color={Colors.electricBlue} />
             <Text style={styles.tapPromptText}>
               Swipe ◀ ▶ Lanes • Swipe ▲ Jump • Swipe ▼ Drop!
             </Text>
           </View>
         </View>
-
-        {/* Lane Shift Buttons */}
-        <View style={styles.controlsRow}>
-          <Pressable
-            onPress={() => shiftLane(-1)}
-            style={({ pressed }) => [
-              styles.steerBtn,
-              pressed && styles.steerPressed,
-              Shadows.button,
-            ]}
-          >
-            <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
-            <Text style={styles.steerLabel}>LEFT</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => shiftLane(1)}
-            style={({ pressed }) => [
-              styles.steerBtn,
-              pressed && styles.steerPressed,
-              Shadows.button,
-            ]}
-          >
-            <Text style={styles.steerLabel}>RIGHT</Text>
-            <Ionicons name="chevron-forward" size={24} color={Colors.textPrimary} />
-          </Pressable>
-        </View>
-
-        <GameOverlayModal
-          visible={overlay.visible}
-          mode={overlay.mode}
-          showDifficulty
-          title={
-            overlay.mode === 'intro'
-              ? 'Ball Rush 3D — Infinite'
-              : overlay.mode === 'paused'
-                ? 'Game Paused'
-                : 'Crashed!'
-          }
-          subtitle={
-            overlay.mode === 'intro'
-              ? 'Endless high-speed 3D rush! Swipe LEFT/RIGHT to switch lanes, swipe UP to jump, and swipe DOWN to drop straight back onto the track!'
-              : overlay.mode === 'paused'
-                ? 'Ready to roll back onto the endless track?'
-                : `You rushed ${distanceM}m at ${speedMult.toFixed(1)}x speed!`
-          }
-          score={overlay.mode === 'gameover' ? score : undefined}
-          coinsEarned={overlay.coinsEarned}
-          primaryLabel={
-            overlay.mode === 'intro'
-              ? 'Start Endless Run'
-              : overlay.mode === 'paused'
-                ? 'Resume'
-                : 'Run Again'
-          }
-          onPrimary={() => {
-            if (overlay.mode === 'intro' || overlay.mode === 'paused') {
-              setOverlay((o) => ({ ...o, visible: false }));
-              simRef.current.playing = true;
-            } else {
-              resetRun(false);
-            }
-          }}
-          secondaryLabel={overlay.mode === 'paused' ? 'Restart' : undefined}
-          onSecondary={overlay.mode === 'paused' ? () => resetRun(false) : undefined}
-          tertiaryLabel={overlay.mode !== 'intro' ? 'Back to Hub' : undefined}
-          onTertiary={overlay.mode !== 'intro' ? () => router.back() : undefined}
-        />
       </SafeAreaView>
-    </UniverseBackground>
+
+      <GameOverlayModal
+        visible={overlay.visible}
+        mode={overlay.mode}
+        showDifficulty
+        title={
+          overlay.mode === 'intro'
+            ? 'Ball Rush 3D — Infinite'
+            : overlay.mode === 'paused'
+              ? 'Game Paused'
+              : 'Barrier Smashed!'
+        }
+        subtitle={
+          overlay.mode === 'intro'
+            ? 'Endless high-speed 3D highway rush! Swipe LEFT/RIGHT to switch lanes, swipe UP to jump, and swipe DOWN to drop fast!'
+            : overlay.mode === 'paused'
+              ? 'Ready to roll back onto the endless highway?'
+              : `You smashed through at ${distanceM}m (${speedMult.toFixed(1)}x speed)!`
+        }
+        score={overlay.mode === 'gameover' ? score : undefined}
+        coinsEarned={overlay.coinsEarned}
+        primaryLabel={
+          overlay.mode === 'intro'
+            ? 'Start Endless Run'
+            : overlay.mode === 'paused'
+              ? 'Resume'
+              : 'Run Again'
+        }
+        onPrimary={() => {
+          if (overlay.mode === 'intro' || overlay.mode === 'paused') {
+            setOverlay((o) => ({ ...o, visible: false }));
+            simRef.current.playing = true;
+          } else {
+            resetRun(false);
+          }
+        }}
+        secondaryLabel={overlay.mode === 'paused' ? 'Restart' : undefined}
+        onSecondary={overlay.mode === 'paused' ? () => resetRun(false) : undefined}
+        tertiaryLabel={overlay.mode !== 'intro' ? 'Back to Hub' : undefined}
+        onTertiary={overlay.mode !== 'intro' ? () => router.back() : undefined}
+      />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  fullRoot: {
+    flex: 1,
+    backgroundColor: '#0B1220',
+  },
+  glWrapFull: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  overlaySafe: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  bottomHintWrap: {
+    alignItems: 'center',
+    paddingBottom: Spacing.md,
+  },
   safeArea: { flex: 1 },
   telemetryCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.surface,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
     marginHorizontal: Spacing.lg,
     marginBottom: Spacing.sm,
     paddingHorizontal: Spacing.md,
