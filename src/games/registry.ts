@@ -8,6 +8,23 @@ import { Colors } from '@/theme';
  */
 export const GAMES_REGISTRY: GameDefinition[] = [
   {
+    id: 'skyTrack',
+    title: 'Sky Track 3D',
+    tagline: 'Sunlit Car & Bike Stunt Racer!',
+    description:
+      'Race a GT Car or Stunt Bike across floating sky tracks with realistic sunlight & shadows, huge jump ramps, flips, and nitro boosts.',
+    category: '3D Action',
+    difficulty: 'Medium',
+    primaryColor: '#0284C7',
+    secondaryColor: '#F59E0B',
+    gradientColors: ['#0284C7', '#F59E0B'],
+    accentColor: '#FEF08A',
+    isFeatured: true,
+    isPopular: true,
+    is3D: true,
+    route: '/game/skyTrack',
+  },
+  {
     id: 'arrowEscape',
     title: 'Arrow Escape',
     tagline: 'Slide & Clear the Board!',

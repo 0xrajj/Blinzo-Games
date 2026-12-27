@@ -65,6 +65,7 @@ export const DEFAULT_HIGH_SCORES: HighScoreMap = {
   blockFit: 0,
   boltOut: 0,
   helixDrop: 0,
+  skyTrack: 0,
 };
 
 const makeDefaultProgress = (gameId: GameId) => ({
@@ -122,6 +123,7 @@ export const createDefaultGameProgress = (): GameProgressMap => ({
   blockFit: makeDefaultProgress('blockFit'),
   boltOut: makeDefaultProgress('boltOut'),
   helixDrop: makeDefaultProgress('helixDrop'),
+  skyTrack: makeDefaultProgress('skyTrack'),
 });
 
 export const DEFAULT_ACHIEVEMENTS: Achievement[] = [
