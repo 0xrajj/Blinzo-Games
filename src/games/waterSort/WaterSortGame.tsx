@@ -230,8 +230,8 @@ export const WaterSortGame: React.FC = () => {
     Math.max(1, gameProgress.waterSort?.unlockedLevel ?? 1)
   );
 
-  const [levelNum, setLevelNum] = useState(1);
-  const [tubes, setTubes] = useState<TubesState>(() => buildWaterLevel(1));
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
+  const [tubes, setTubes] = useState<TubesState>(() => buildWaterLevel(unlockedLevel));
   const [history, setHistory] = useState<TubesState[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [moves, setMoves] = useState(0);

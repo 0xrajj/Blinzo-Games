@@ -320,7 +320,7 @@ export const ArrowOutGame: React.FC = () => {
     Math.max(1, gameProgress.arrowOut?.unlockedLevel ?? 1)
   );
 
-  const [levelNum, setLevelNum] = useState(1);
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const levelData = useMemo(() => getArrowOutLevel(levelNum), [levelNum]);
 
   const [themeKey, setThemeKey] = useState<BoardThemeKey>('classic');

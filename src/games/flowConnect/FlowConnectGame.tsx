@@ -118,7 +118,7 @@ export const FlowConnectGame: React.FC = () => {
     Math.max(1, gameProgress.flowConnect?.unlockedLevel ?? 1)
   );
 
-  const [levelNum, setLevelNum] = useState(1);
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const levelData = useMemo(() => buildFlowLevel(levelNum), [levelNum]);
   const [paths, setPaths] = useState<Record<number, CellPt[]>>({});
   const [showPicker, setShowPicker] = useState(false);

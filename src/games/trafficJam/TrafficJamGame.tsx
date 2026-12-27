@@ -1,7 +1,9 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   GestureResponderEvent,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -10,14 +12,15 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Defs, LinearGradient as SvgGrad, Path, Rect, Stop } from 'react-native-svg';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
 import { Radii, Shadows, Spacing, Typography } from '@/theme';
 
-const GRID = 6;
-const EXIT_ROW = 2;
+const TOTAL_LEVELS = 100;
 
 interface CarEntity {
   id: string;
@@ -29,66 +32,391 @@ interface CarEntity {
   isHero?: boolean;
 }
 
-const LEVELS: CarEntity[][] = [
-  // Level 1: Warm-up (verified solvable in 3 moves!)
-  [
-    { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-    { id: 'c1', row: 1, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
-    { id: 'c2', row: 3, col: 2, len: 2, orient: 'h', color: '#10B981' },
-    { id: 'c3', row: 2, col: 4, len: 2, orient: 'v', color: '#F59E0B' },
-    { id: 'c4', row: 0, col: 4, len: 2, orient: 'v', color: '#8B5CF6' },
-  ],
-  // Level 2: Clear top blocker first
-  [
-    { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-    { id: 'c1', row: 1, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
-    { id: 'c2', row: 0, col: 2, len: 2, orient: 'h', color: '#F59E0B' },
-    { id: 'c3', row: 2, col: 3, len: 2, orient: 'v', color: '#10B981' },
-    { id: 'c4', row: 3, col: 0, len: 3, orient: 'h', color: '#8B5CF6' },
-    { id: 'c5', row: 4, col: 1, len: 2, orient: 'v', color: '#EC4899' },
-    { id: 'c6', row: 1, col: 5, len: 2, orient: 'v', color: '#06B6D4' },
-  ],
-  // Level 3: Triple vertical shuffle
-  [
-    { id: 'hero', row: 2, col: 1, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-    { id: 'c1', row: 0, col: 0, len: 2, orient: 'v', color: '#F59E0B' },
-    { id: 'c2', row: 2, col: 3, len: 3, orient: 'v', color: '#3B82F6' },
-    { id: 'c3', row: 1, col: 4, len: 2, orient: 'v', color: '#10B981' },
-    { id: 'c4', row: 0, col: 3, len: 2, orient: 'h', color: '#8B5CF6' },
-    { id: 'c5', row: 3, col: 0, len: 2, orient: 'h', color: '#EC4899' },
-    { id: 'c6', row: 5, col: 0, len: 3, orient: 'h', color: '#06B6D4' },
-    { id: 'c7', row: 2, col: 5, len: 2, orient: 'v', color: '#84CC16' },
-  ],
-  // Level 4: Shift blockers left and right
-  [
-    { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-    { id: 'c1', row: 1, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
-    { id: 'c2', row: 0, col: 1, len: 2, orient: 'h', color: '#F59E0B' },
-    { id: 'c3', row: 2, col: 3, len: 2, orient: 'v', color: '#10B981' },
-    { id: 'c4', row: 4, col: 2, len: 3, orient: 'h', color: '#8B5CF6' },
-    { id: 'c5', row: 2, col: 5, len: 2, orient: 'v', color: '#EC4899' },
-    { id: 'c6', row: 0, col: 4, len: 2, orient: 'v', color: '#06B6D4' },
-  ],
-  // Level 5: Rush Hour finale
-  [
-    { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-    { id: 'c1', row: 2, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
-    { id: 'c2', row: 0, col: 2, len: 2, orient: 'h', color: '#10B981' },
-    { id: 'c3', row: 4, col: 2, len: 2, orient: 'h', color: '#F59E0B' },
-    { id: 'c4', row: 1, col: 4, len: 2, orient: 'v', color: '#8B5CF6' },
-    { id: 'c5', row: 2, col: 5, len: 3, orient: 'v', color: '#EC4899' },
-    { id: 'c6', row: 5, col: 0, len: 3, orient: 'h', color: '#06B6D4' },
-  ],
+interface TrafficLevel {
+  level: number;
+  gridSize: number;
+  exitRow: number;
+  cars: CarEntity[];
+}
+
+const VEHICLE_COLORS = [
+  '#3B82F6',
+  '#10B981',
+  '#F59E0B',
+  '#8B5CF6',
+  '#EC4899',
+  '#06B6D4',
+  '#84CC16',
 ];
 
-function buildGrid(cars: CarEntity[], ignoreId: string): boolean[][] {
-  const g = Array.from({ length: GRID }, () => Array(GRID).fill(false));
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Deterministic, guaranteed-solvable Traffic Jam level generator (Levels 1..100). */
+const levelCache = new Map<number, TrafficLevel>();
+
+function getTrafficLevel(levelNum: number): TrafficLevel {
+  const clamped = Math.max(1, Math.min(TOTAL_LEVELS, levelNum));
+  const cached = levelCache.get(clamped);
+  if (cached) return cached;
+
+  // Handcrafted opener for Level 1 (instant fun 3-move intro)
+  if (clamped === 1) {
+    const l1: TrafficLevel = {
+      level: 1,
+      gridSize: 6,
+      exitRow: 2,
+      cars: [
+        { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
+        { id: 'c1', row: 1, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
+        { id: 'c2', row: 3, col: 2, len: 2, orient: 'h', color: '#10B981' },
+        { id: 'c3', row: 2, col: 4, len: 2, orient: 'v', color: '#F59E0B' },
+        { id: 'c4', row: 0, col: 4, len: 2, orient: 'v', color: '#8B5CF6' },
+      ],
+    };
+    levelCache.set(1, l1);
+    return l1;
+  }
+
+  // Scale parking lot size & vehicle count progressively from Level 1 to Level 100
+  const gridSize = clamped <= 30 ? 6 : clamped <= 65 ? 7 : 8;
+  const exitRow = Math.floor((gridSize - 1) / 2);
+  const targetCars = Math.min(
+    gridSize === 6 ? 9 : gridSize === 7 ? 13 : 17,
+    5 + Math.floor(clamped / 8)
+  );
+  const rand = mulberry32(clamped * 8191 + 54321);
+
+  const occupied = Array.from({ length: gridSize }, () => Array(gridSize).fill(false));
+  const mark = (r: number, c: number, len: number, orient: 'h' | 'v', val: boolean) => {
+    for (let k = 0; k < len; k++) {
+      const rr = orient === 'h' ? r : r + k;
+      const cc = orient === 'h' ? c + k : c;
+      occupied[rr][cc] = val;
+    }
+  };
+  const fits = (r: number, c: number, len: number, orient: 'h' | 'v') => {
+    if (r < 0 || c < 0) return false;
+    if (orient === 'h' && c + len > gridSize) return false;
+    if (orient === 'v' && r + len > gridSize) return false;
+    for (let k = 0; k < len; k++) {
+      const rr = orient === 'h' ? r : r + k;
+      const cc = orient === 'h' ? c + k : c;
+      if (occupied[rr][cc]) return false;
+    }
+    return true;
+  };
+
+  // Place Red Hero Supercar on exitRow
+  const heroCol = clamped > 10 && rand() < 0.35 ? 1 : 0;
+  const cars: CarEntity[] = [
+    { id: 'hero', row: exitRow, col: heroCol, len: 2, orient: 'h', color: '#EF4444', isHero: true },
+  ];
+  mark(exitRow, heroCol, 2, 'h', true);
+
+  let carUid = 1;
+
+  // Step 1: Place guaranteed-clearable vertical blockers across exitRow
+  const blockerCount = Math.min(gridSize - 3, 2 + Math.floor(clamped / 28));
+  const blockerCols = Array.from({ length: gridSize - (heroCol + 2) }, (_, i) => heroCol + 2 + i);
+  blockerCols.sort(() => rand() - 0.5);
+
+  for (const col of blockerCols) {
+    if (cars.length - 1 >= blockerCount) break;
+    const preferLen = rand() < 0.35 && exitRow >= 3 && gridSize - 1 - exitRow >= 3 ? 3 : 2;
+    // Choose a vertical start row overlapping exitRow where it can still clear exitRow
+    const candidates: number[] = [];
+    for (let r = Math.max(0, exitRow - preferLen + 1); r <= Math.min(gridSize - preferLen, exitRow); r++) {
+      if (fits(r, col, preferLen, 'v')) candidates.push(r);
+    }
+    if (candidates.length === 0) continue;
+    const r = candidates[Math.floor(rand() * candidates.length)];
+    cars.push({
+      id: `c${carUid++}`,
+      row: r,
+      col,
+      len: preferLen,
+      orient: 'v',
+      color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
+    });
+    mark(r, col, preferLen, 'v', true);
+  }
+
+  // Step 2: Fill surrounding parking bays with extra cars/SUVs/trucks (never horizontally blocking exitRow)
+  for (let attempt = 0; attempt < gridSize * 28 && cars.length < targetCars; attempt++) {
+    const orient: 'h' | 'v' = rand() < 0.55 ? 'h' : 'v';
+    const len = rand() < 0.32 ? 3 : 2;
+    const r = Math.floor(rand() * gridSize);
+    const c = Math.floor(rand() * gridSize);
+
+    // Keep exitRow free of extra horizontal cars so the hero lane stays solvable
+    if (orient === 'h' && r === exitRow) continue;
+    if (!fits(r, c, len, orient)) continue;
+
+    cars.push({
+      id: `c${carUid++}`,
+      row: r,
+      col: c,
+      len,
+      orient,
+      color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
+    });
+    mark(r, c, len, orient, true);
+  }
+
+  const built: TrafficLevel = { level: clamped, gridSize, exitRow, cars };
+  levelCache.set(clamped, built);
+  return built;
+}
+
+const CAR_PALETTES: Record<string, [string, string, string]> = {
+  '#EF4444': ['#F87171', '#DC2626', '#7F1D1D'],
+  '#3B82F6': ['#60A5FA', '#2563EB', '#1E3A8A'],
+  '#10B981': ['#34D399', '#059669', '#064E3B'],
+  '#F59E0B': ['#FCD34D', '#D97706', '#78350F'],
+  '#8B5CF6': ['#A78BFA', '#7C3AED', '#4C1D95'],
+  '#EC4899': ['#F472B6', '#DB2777', '#831843'],
+  '#06B6D4': ['#22D3EE', '#0891B2', '#164E63'],
+  '#84CC16': ['#A3E635', '#65A30D', '#365314'],
+};
+
+interface RealisticVehicleProps {
+  car: CarEntity;
+  width: number;
+  height: number;
+  isDragging: boolean;
+}
+
+const RealisticVehicleSvg: React.FC<RealisticVehicleProps> = React.memo(
+  ({ car, width, height, isDragging }) => {
+    const [lightHex, midHex, darkHex] =
+      CAR_PALETTES[car.color] ?? [car.color, car.color, '#0F172A'];
+    const gradId = `carGrad_${car.id}`;
+    const isH = car.orient === 'h';
+    const isTruck = car.len >= 3;
+    const isPolice = !car.isHero && !isTruck && car.id === 'c1';
+    const isSuv = !car.isHero && !isTruck && !isPolice && (car.id === 'c3' || car.id === 'c5');
+    const isSports = !!car.isHero;
+    const reflGradId = `carRefl_${car.id}`;
+    const beamGradId = `carBeam_${car.id}`;
+
+    // Draw in normalized horizontal coordinates (L x W) and rotate 90deg for vertical vehicles
+    const L = isH ? width : height;
+    const W = isH ? height : width;
+
+    return (
+      <View
+        style={{
+          width,
+          height,
+          alignItems: 'center',
+          justifyContent: 'center',
+          shadowColor: '#000',
+          shadowOffset: { width: isDragging ? 4 : 2, height: isDragging ? 10 : 5 },
+          shadowOpacity: isDragging ? 0.62 : 0.45,
+          shadowRadius: isDragging ? 12 : 6,
+          elevation: isDragging ? 10 : 5,
+        }}
+      >
+        <Svg
+          width={L}
+          height={W}
+          viewBox={`0 0 ${L} ${W}`}
+          style={isH ? undefined : { transform: [{ rotate: '90deg' }] }}
+        >
+          <Defs>
+            <SvgGrad id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={isPolice ? '#F8FAFC' : lightHex} />
+              <Stop offset="50%" stopColor={isPolice ? '#E2E8F0' : midHex} />
+              <Stop offset="100%" stopColor={isPolice ? '#94A3B8' : darkHex} />
+            </SvgGrad>
+            <SvgGrad id={reflGradId} x1="0" y1="0" x2="1" y2="1">
+              <Stop offset="0%" stopColor="#FFFFFF" stopOpacity={0.34} />
+              <Stop offset="45%" stopColor="#FFFFFF" stopOpacity={0.04} />
+              <Stop offset="100%" stopColor="#000000" stopOpacity={0.22} />
+            </SvgGrad>
+            <SvgGrad id={beamGradId} x1="0" y1="0.5" x2="1" y2="0.5">
+              <Stop offset="0%" stopColor="#FEF9C3" stopOpacity={0.45} />
+              <Stop offset="100%" stopColor="#FEF9C3" stopOpacity={0} />
+            </SvgGrad>
+          </Defs>
+
+          {/* Soft Ground Contact Ambient Shadow */}
+          <Rect
+            x={2}
+            y={5}
+            width={L - 2}
+            height={W - 6}
+            rx={Math.min(12, W * 0.26)}
+            fill="rgba(0,0,0,0.42)"
+          />
+
+          {/* 4 Rubber Tires peeking out */}
+          <Rect x={L * 0.14} y={0} width={L * 0.17} height={5.5} rx={2.5} fill="#090D16" />
+          <Rect x={L * 0.14} y={W - 5.5} width={L * 0.17} height={5.5} rx={2.5} fill="#090D16" />
+          <Rect x={L * 0.69} y={0} width={L * 0.17} height={5.5} rx={2.5} fill="#090D16" />
+          <Rect x={L * 0.69} y={W - 5.5} width={L * 0.17} height={5.5} rx={2.5} fill="#090D16" />
+
+          {/* Side Mirrors */}
+          <Rect x={L * 0.63} y={1} width={6.5} height={4.5} rx={1.5} fill={isPolice ? '#0F172A' : darkHex} />
+          <Rect x={L * 0.63} y={W - 5.5} width={6.5} height={4.5} rx={1.5} fill={isPolice ? '#0F172A' : darkHex} />
+
+          {/* Main Metallic Chassis */}
+          <Rect
+            x={3}
+            y={3.5}
+            width={L - 6}
+            height={W - 7}
+            rx={isTruck ? 6 : isSuv ? 9 : Math.min(12, W * 0.26)}
+            fill={`url(#${gradId})`}
+            stroke="rgba(255,255,255,0.32)"
+            strokeWidth={1.2}
+          />
+
+          {/* Glossy Clearcoat Paint Reflection Band */}
+          <Rect
+            x={4}
+            y={4.5}
+            width={L - 8}
+            height={(W - 9) * 0.52}
+            rx={isTruck ? 4 : 8}
+            fill={`url(#${reflGradId})`}
+          />
+
+          {/* Police Interceptor Black Hood/Trunk Livery */}
+          {isPolice ? (
+            <>
+              <Rect x={4} y={4.5} width={L * 0.24} height={W - 9} rx={6} fill="#0F172A" />
+              <Rect x={L * 0.72} y={4.5} width={L * 0.24} height={W - 9} rx={6} fill="#0F172A" />
+            </>
+          ) : null}
+
+          {/* Hero Supercar Twin Racing Stripes + Carbon Rear Spoiler */}
+          {isSports ? (
+            <>
+              <Rect x={4} y={W * 0.37} width={L - 8} height={3.5} fill="rgba(255,255,255,0.9)" />
+              <Rect x={4} y={W * 0.57} width={L - 8} height={3.5} fill="rgba(255,255,255,0.9)" />
+              <Rect x={3} y={6} width={6} height={W - 12} rx={2} fill="#0F172A" stroke="#475569" strokeWidth={0.8} />
+            </>
+          ) : null}
+
+          {isTruck ? (
+            <>
+              {/* Corrugated Cargo Box Roof with Structural Ribs */}
+              <Rect
+                x={6}
+                y={7}
+                width={L * 0.64}
+                height={W - 14}
+                rx={4}
+                fill="rgba(255,255,255,0.18)"
+                stroke="rgba(15,23,42,0.32)"
+                strokeWidth={1.1}
+              />
+              {[0.18, 0.31, 0.44, 0.57].map((fx) => (
+                <Rect
+                  key={fx}
+                  x={L * fx}
+                  y={8.5}
+                  width={2.5}
+                  height={W - 17}
+                  fill="rgba(15,23,42,0.24)"
+                />
+              ))}
+              {/* Heavy Cab Windshield */}
+              <Rect x={L * 0.75} y={8} width={L * 0.13} height={W - 16} rx={3} fill="#0F172A" opacity={0.9} />
+              <Path d={`M ${L * 0.76} 10 L ${L * 0.86} 10 L ${L * 0.8} ${W * 0.48} Z`} fill="rgba(255,255,255,0.28)" />
+            </>
+          ) : (
+            <>
+              {/* Rear Glass */}
+              <Rect x={L * 0.16} y={9} width={L * 0.12} height={W - 18} rx={3} fill="#0F172A" opacity={0.86} />
+              {/* Roof Panel */}
+              <Rect
+                x={L * 0.3}
+                y={8.5}
+                width={L * 0.3}
+                height={W - 17}
+                rx={5}
+                fill="rgba(255,255,255,0.14)"
+                stroke="rgba(15,23,42,0.2)"
+                strokeWidth={0.9}
+              />
+              {/* SUV Roof Luggage Rack Rails */}
+              {isSuv ? (
+                <>
+                  <Rect x={L * 0.24} y={10.5} width={L * 0.34} height={2.2} rx={1} fill="#334155" />
+                  <Rect x={L * 0.24} y={W - 12.7} width={L * 0.34} height={2.2} rx={1} fill="#334155" />
+                </>
+              ) : null}
+              {/* Police Roof Lightbar (Red / Blue) */}
+              {isPolice ? (
+                <>
+                  <Rect x={L * 0.42} y={W * 0.26} width={7} height={W * 0.23} rx={2} fill="#EF4444" stroke="#FFFFFF" strokeWidth={0.8} />
+                  <Rect x={L * 0.42} y={W * 0.51} width={7} height={W * 0.23} rx={2} fill="#3B82F6" stroke="#FFFFFF" strokeWidth={0.8} />
+                </>
+              ) : null}
+              {/* Sunroof on Sports / Sedan */}
+              {(isSports || (!isPolice && !isSuv)) ? (
+                <Rect x={L * 0.38} y={12} width={L * 0.15} height={W - 24} rx={3} fill="#0F172A" opacity={0.68} />
+              ) : null}
+              {/* Front Tinted Windshield with Diagonal Gloss Reflection */}
+              <Rect x={L * 0.62} y={8} width={L * 0.14} height={W - 16} rx={3} fill="#0F172A" opacity={0.92} />
+              <Path d={`M ${L * 0.64} 10 L ${L * 0.74} 10 L ${L * 0.67} ${W * 0.5} Z`} fill="rgba(255,255,255,0.3)" />
+            </>
+          )}
+
+          {/* Front Headlight Glow Cones on Asphalt (Hero Sports & Police) */}
+          {isSports || isPolice ? (
+            <>
+              <Path d={`M ${L - 4} 10 L ${L + 16} 2 L ${L + 16} 18 Z`} fill={`url(#${beamGradId})`} />
+              <Path d={`M ${L - 4} ${W - 10} L ${L + 16} ${W - 18} L ${L + 16} ${W - 2} Z`} fill={`url(#${beamGradId})`} />
+            </>
+          ) : null}
+
+          {/* Front Headlights */}
+          <Rect
+            x={L - 6}
+            y={8}
+            width={3.5}
+            height={7}
+            rx={1.5}
+            fill={isSports ? '#FEF9C3' : '#FEF08A'}
+          />
+          <Rect
+            x={L - 6}
+            y={W - 15}
+            width={3.5}
+            height={7}
+            rx={1.5}
+            fill={isSports ? '#FEF9C3' : '#FEF08A'}
+          />
+
+          {/* Rear Red Taillights */}
+          <Rect x={2.5} y={8} width={3} height={6} rx={1} fill="#DC2626" />
+          <Rect x={2.5} y={W - 14} width={3} height={6} rx={1} fill="#DC2626" />
+        </Svg>
+      </View>
+    );
+  }
+);
+
+function buildGrid(cars: CarEntity[], ignoreId: string, gridSize: number): boolean[][] {
+  const g = Array.from({ length: gridSize }, () => Array(gridSize).fill(false));
   for (const c of cars) {
     if (c.id === ignoreId) continue;
     for (let k = 0; k < c.len; k++) {
       const r = c.orient === 'h' ? c.row : c.row + k;
       const col = c.orient === 'h' ? c.col + k : c.col;
-      if (r >= 0 && r < GRID && col >= 0 && col < GRID) g[r][col] = true;
+      if (r >= 0 && r < gridSize && col >= 0 && col < gridSize) g[r][col] = true;
     }
   }
   return g;
@@ -97,12 +425,21 @@ function buildGrid(cars: CarEntity[], ignoreId: string): boolean[][] {
 export const TrafficJamGame: React.FC = () => {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { recordGameResult } = useBlinzo();
+  const { gameProgress, recordGameResult } = useBlinzo();
+  const unlockedLevel = Math.min(
+    TOTAL_LEVELS,
+    Math.max(1, gameProgress.trafficJam?.unlockedLevel ?? 1)
+  );
 
-  const [levelIdx, setLevelIdx] = useState(0);
-  const [cars, setCars] = useState<CarEntity[]>(() => LEVELS[0].map((c) => ({ ...c })));
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
+  const levelData = useMemo(() => getTrafficLevel(levelNum), [levelNum]);
+  const gridSize = levelData.gridSize;
+  const exitRow = levelData.exitRow;
+
+  const [cars, setCars] = useState<CarEntity[]>(() => levelData.cars.map((c) => ({ ...c })));
   const [moves, setMoves] = useState(0);
   const [dragging, setDragging] = useState<{ id: string; px: number } | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [overlay, setOverlay] = useState<{
     visible: boolean;
@@ -113,16 +450,18 @@ export const TrafficJamGame: React.FC = () => {
     coinsEarned?: number;
   }>({ visible: false, mode: 'paused' });
 
-  const boardSize = Math.min(width - 42, height - 250, 360);
-  const cellSize = boardSize / GRID;
+  const boardSize = Math.min(width - 44, height - 250, 380);
+  const cellSize = boardSize / gridSize;
 
   const dragStartRef = useRef<{ x: number; y: number; car: CarEntity } | null>(null);
 
-  const loadLevel = useCallback((idx: number) => {
-    const nextIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
-    setLevelIdx(nextIdx);
-    setCars(LEVELS[nextIdx].map((c) => ({ ...c })));
+  const loadLevel = useCallback((nextLevel: number) => {
+    const clamped = Math.max(1, Math.min(TOTAL_LEVELS, nextLevel));
+    const data = getTrafficLevel(clamped);
+    setLevelNum(clamped);
+    setCars(data.cars.map((c) => ({ ...c })));
     setMoves(0);
+    setDragging(null);
     setShowConfetti(false);
     setOverlay({ visible: false, mode: 'paused' });
   }, []);
@@ -133,7 +472,7 @@ export const TrafficJamGame: React.FC = () => {
       const target = cars.find((c) => c.id === carId);
       if (!target) return;
 
-      const grid = buildGrid(cars, carId);
+      const grid = buildGrid(cars, carId, gridSize);
       const step = delta > 0 ? 1 : -1;
       let currR = target.row;
       let currC = target.col;
@@ -144,8 +483,8 @@ export const TrafficJamGame: React.FC = () => {
 
         // Check bounds
         if (nextR < 0 || nextC < 0) break;
-        if (target.orient === 'v' && nextR + target.len > GRID) break;
-        if (target.orient === 'h' && nextC + target.len > GRID) break;
+        if (target.orient === 'v' && nextR + target.len > gridSize) break;
+        if (target.orient === 'h' && nextC + target.len > gridSize) break;
 
         // Check collision
         let blocked = false;
@@ -172,31 +511,31 @@ export const TrafficJamGame: React.FC = () => {
       AudioService.playEffect('whoosh');
 
       const hero = nextCars.find((c) => c.isHero);
-      if (hero && hero.col + hero.len === GRID) {
-        const coinsEarned = 18 + levelIdx * 5;
-        const score = 200 + Math.max(0, 30 - moves) * 10;
+      if (hero && hero.col + hero.len === gridSize) {
+        const coinsEarned = 14 + Math.floor(levelNum / 5) * 3;
+        const score = levelNum * 120 + Math.max(0, 40 - moves) * 10;
         AudioService.playEffect('victory');
         setShowConfetti(true);
         void recordGameResult({
           gameId: 'trafficJam',
           score,
           coinsEarned,
-          levelCompleted: levelIdx + 1,
+          levelCompleted: levelNum,
           won: true,
         });
         setTimeout(() => {
           setOverlay({
             visible: true,
             mode: 'victory',
-            title: 'Traffic Cleared!',
-            subtitle: `The red car escaped in ${moves + 1} moves!`,
+            title: levelNum >= TOTAL_LEVELS ? 'Master Escaped!' : `Level ${levelNum} Cleared!`,
+            subtitle: `Escaped the ${gridSize}×${gridSize} lot (${cars.length} vehicles) in ${moves + 1} moves!`,
             score,
             coinsEarned,
           });
         }, 360);
       }
     },
-    [cars, levelIdx, moves, overlay.visible, recordGameResult]
+    [cars, gridSize, levelNum, moves, overlay.visible, recordGameResult]
   );
 
   const handleCarMove = (car: CarEntity, e: GestureResponderEvent) => {
@@ -208,18 +547,18 @@ export const TrafficJamGame: React.FC = () => {
         : e.nativeEvent.pageY - start.y;
 
     // Clamp live visual drag inside allowed free space
-    const grid = buildGrid(cars, car.id);
+    const grid = buildGrid(cars, car.id, gridSize);
     let maxFwd = 0;
     let maxBack = 0;
-    for (let step = 1; step < GRID; step++) {
+    for (let step = 1; step < gridSize; step++) {
       const ok =
         car.orient === 'h'
-          ? car.col + car.len - 1 + step < GRID && !grid[car.row][car.col + car.len - 1 + step]
-          : car.row + car.len - 1 + step < GRID && !grid[car.row + car.len - 1 + step][car.col];
+          ? car.col + car.len - 1 + step < gridSize && !grid[car.row][car.col + car.len - 1 + step]
+          : car.row + car.len - 1 + step < gridSize && !grid[car.row + car.len - 1 + step][car.col];
       if (!ok) break;
       maxFwd = step * cellSize;
     }
-    for (let step = 1; step < GRID; step++) {
+    for (let step = 1; step < gridSize; step++) {
       const ok =
         car.orient === 'h'
           ? car.col - step >= 0 && !grid[car.row][car.col - step]
@@ -244,45 +583,83 @@ export const TrafficJamGame: React.FC = () => {
       moveCarByStep(car.id, steps);
     } else {
       // Tap fallback: nudge forward 1 cell or backward 1 cell
-      const grid = buildGrid(cars, car.id);
+      const grid = buildGrid(cars, car.id, gridSize);
       const canFwd =
         car.orient === 'h'
-          ? car.col + car.len < GRID && !grid[car.row][car.col + car.len]
-          : car.row + car.len < GRID && !grid[car.row + car.len][car.col];
+          ? car.col + car.len < gridSize && !grid[car.row][car.col + car.len]
+          : car.row + car.len < gridSize && !grid[car.row + car.len][car.col];
       moveCarByStep(car.id, canFwd ? 1 : -1);
     }
   };
 
-  const exitY = EXIT_ROW * cellSize + 6;
-  const carsLabel = useMemo(() => `Puzzle ${levelIdx + 1} / ${LEVELS.length}`, [levelIdx]);
+  const exitY = exitRow * cellSize + 6;
+  const carsLabel = `LVL ${levelNum} • ${gridSize}×${gridSize}`;
 
   return (
-    <View style={styles.root}>
+    <LinearGradient colors={['#0F172A', '#1E293B', '#0B1120']} style={styles.root}>
       <SafeAreaView style={styles.safeArea}>
+        {/* Top HUD Bar */}
         <View style={styles.topBar}>
           <Pressable onPress={() => router.back()} hitSlop={8} style={styles.iconBtn}>
             <Ionicons name="chevron-back" size={24} color="#F8FAFC" />
           </Pressable>
-          <View style={styles.levelPill}>
-            <Text style={styles.levelText}>{carsLabel}</Text>
+          <View style={styles.hudCenter}>
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                setShowPicker(true);
+              }}
+              style={styles.levelPill}
+            >
+              <Ionicons name="car-sport" size={14} color="#F87171" />
+              <Text style={styles.levelText}>{carsLabel}</Text>
+              <Ionicons name="chevron-down" size={13} color="#94A3B8" />
+            </Pressable>
+            <View style={styles.movesPill}>
+              <Text style={styles.movesVal}>{moves} moves</Text>
+            </View>
           </View>
-          <Pressable onPress={() => loadLevel(levelIdx)} style={styles.iconBtn}>
+          <Pressable onPress={() => loadLevel(levelNum)} style={styles.iconBtn}>
             <Ionicons name="refresh" size={20} color="#F8FAFC" />
           </Pressable>
         </View>
 
         <View style={styles.boardWrap}>
           <ConfettiBurst active={showConfetti} />
-          <View style={[styles.lotFrame, { width: boardSize + 16, height: boardSize + 16 }, Shadows.floating]}>
-            {/* Exit Gate Indicator */}
-            <View style={[styles.exitGate, { top: exitY + 8, height: cellSize - 12 }]}>
-              <Ionicons name="arrow-forward" size={18} color="#FACC15" />
+          <View style={[styles.lotFrame, { width: boardSize + 20, height: boardSize + 20 }, Shadows.floating]}>
+            {/* Corner Amber Sidewalk Bollards */}
+            <View style={[styles.bollard, { top: 3, left: 3 }]} />
+            <View style={[styles.bollard, { top: 3, right: 3 }]} />
+            <View style={[styles.bollard, { bottom: 3, left: 3 }]} />
+            <View style={[styles.bollard, { bottom: 3, right: 3 }]} />
+
+            {/* Realistic Green & Yellow Exit Barrier Gate */}
+            <View style={[styles.exitGate, { top: exitY + 4, height: cellSize - 10 }]}>
+              <Ionicons name="arrow-forward" size={18} color="#FEF08A" />
+              <Text style={styles.exitText}>EXIT</Text>
             </View>
 
             <View style={[styles.asphalt, { width: boardSize, height: boardSize }]}>
-              {/* Subtle Parking Lane Grid */}
-              {Array.from({ length: GRID }).map((_, r) =>
-                Array.from({ length: GRID }).map((__, c) => (
+              {/* Exit Lane Highlight Band along Row 2 */}
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.exitLaneBand,
+                  {
+                    top: exitRow * cellSize,
+                    height: cellSize,
+                    width: boardSize,
+                  },
+                ]}
+              >
+                {Array.from({ length: gridSize }).map((_, i) => (
+                  <View key={i} style={styles.exitDash} />
+                ))}
+              </View>
+
+              {/* Parking Bay Markings */}
+              {Array.from({ length: gridSize }).map((_, r) =>
+                Array.from({ length: gridSize }).map((__, c) => (
                   <View
                     key={`lane_${r}_${c}`}
                     pointerEvents="none"
@@ -292,18 +669,19 @@ export const TrafficJamGame: React.FC = () => {
                       top: r * cellSize,
                       width: cellSize,
                       height: cellSize,
-                      borderWidth: 0.5,
-                      borderColor: 'rgba(148,163,184,0.14)',
+                      borderWidth: 0.6,
+                      borderColor: 'rgba(226, 232, 240, 0.14)',
                     }}
                   />
                 ))
               )}
 
-              {/* Cars */}
+              {/* Realistic Top-Down SVG Vehicles */}
               {cars.map((car) => {
-                const w = (car.orient === 'h' ? car.len : 1) * cellSize - 6;
-                const h = (car.orient === 'v' ? car.len : 1) * cellSize - 6;
-                const dragOffset = dragging?.id === car.id ? dragging.px : 0;
+                const w = (car.orient === 'h' ? car.len : 1) * cellSize - 4;
+                const h = (car.orient === 'v' ? car.len : 1) * cellSize - 4;
+                const isDragging = dragging?.id === car.id;
+                const dragOffset = isDragging ? dragging.px : 0;
                 return (
                   <View
                     key={car.id}
@@ -325,20 +703,22 @@ export const TrafficJamGame: React.FC = () => {
                       setDragging(null);
                     }}
                     style={[
-                      styles.carBody,
+                      styles.carWrap,
                       {
-                        left: car.col * cellSize + 3 + (car.orient === 'h' ? dragOffset : 0),
-                        top: car.row * cellSize + 3 + (car.orient === 'v' ? dragOffset : 0),
+                        left: car.col * cellSize + 2 + (car.orient === 'h' ? dragOffset : 0),
+                        top: car.row * cellSize + 2 + (car.orient === 'v' ? dragOffset : 0),
                         width: w,
                         height: h,
-                        backgroundColor: car.color,
+                        zIndex: isDragging ? 20 : car.isHero ? 12 : 8,
                       },
                     ]}
                   >
-                    <View style={styles.windshield} />
-                    {car.isHero ? (
-                      <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-                    ) : null}
+                    <RealisticVehicleSvg
+                      car={car}
+                      width={w}
+                      height={h}
+                      isDragging={isDragging}
+                    />
                   </View>
                 );
               })}
@@ -346,10 +726,57 @@ export const TrafficJamGame: React.FC = () => {
           </View>
         </View>
 
+        {/* Compact Footer Info + 1-100 Level Picker Button */}
         <View style={styles.footer}>
-          <Text style={styles.movesText}>Moves: {moves}</Text>
-          <Text style={styles.hintText}>Slide or tap cars to clear a path for the red car!</Text>
+          <Text style={styles.levelSummaryText}>
+            {cars.length} vehicles • Level {levelNum} / {TOTAL_LEVELS}
+          </Text>
+          <Text style={styles.hintText}>Slide or tap vehicles to guide the red supercar to EXIT</Text>
         </View>
+
+        <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setShowPicker(false)}>
+            <Pressable style={[styles.pickerCard, Shadows.floating]} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.pickerHeader}>
+                <Text style={styles.pickerTitle}>Select Level (1–100)</Text>
+                <Pressable onPress={() => setShowPicker(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color="#334155" />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={styles.pickerGrid}>
+                {Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1).map((num) => {
+                  const locked = num > unlockedLevel;
+                  const sz = num <= 30 ? '6×6' : num <= 65 ? '7×7' : '8×8';
+                  return (
+                    <Pressable
+                      key={num}
+                      disabled={locked}
+                      onPress={() => {
+                        AudioService.playEffect('tap');
+                        setShowPicker(false);
+                        loadLevel(num);
+                      }}
+                      style={[
+                        styles.levelTile,
+                        num === levelNum && styles.levelTileActive,
+                        locked && { opacity: 0.45 },
+                      ]}
+                    >
+                      {locked ? (
+                        <Ionicons name="lock-closed" size={14} color="#94A3B8" />
+                      ) : (
+                        <>
+                          <Text style={[styles.levelTileNum, num === levelNum && { color: '#FFFFFF' }]}>{num}</Text>
+                          <Text style={[styles.levelTileSub, num === levelNum && { color: '#E2E8F0' }]}>{sz}</Text>
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
 
         <GameOverlayModal
           visible={overlay.visible}
@@ -359,18 +786,23 @@ export const TrafficJamGame: React.FC = () => {
           score={overlay.score}
           coinsEarned={overlay.coinsEarned}
           stars={3}
-          primaryLabel={levelIdx + 1 < LEVELS.length ? 'Next Puzzle' : 'Play Again'}
-          onPrimary={() => loadLevel(levelIdx + 1)}
+          primaryLabel={levelNum < TOTAL_LEVELS ? 'Next Level' : 'Play Again'}
+          onPrimary={() => loadLevel(levelNum < TOTAL_LEVELS ? levelNum + 1 : 1)}
+          secondaryLabel="Levels"
+          onSecondary={() => {
+            setOverlay((o) => ({ ...o, visible: false }));
+            setShowPicker(true);
+          }}
           tertiaryLabel="Back to Hub"
           onTertiary={() => router.back()}
         />
       </SafeAreaView>
-    </View>
+    </LinearGradient>
   );
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#1E293B' },
+  root: { flex: 1 },
   safeArea: { flex: 1 },
   topBar: {
     flexDirection: 'row',
@@ -379,55 +811,168 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.xs,
   },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hudCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   levelPill: {
-    backgroundColor: '#334155',
-    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radii.pill,
   },
   levelText: { ...Typography.badge, color: '#F8FAFC', fontSize: 12 },
+  movesPill: {
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#334155',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  movesVal: { ...Typography.badge, color: '#FACC15', fontSize: 11.5 },
   boardWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   lotFrame: {
     backgroundColor: '#475569',
     borderRadius: Radii.lg,
-    padding: 8,
+    borderWidth: 3,
+    borderColor: '#64748B',
+    padding: 7,
     position: 'relative',
   },
+  bollard: {
+    position: 'absolute',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FACC15',
+    zIndex: 15,
+  },
   asphalt: {
-    backgroundColor: '#0F172A',
-    borderRadius: Radii.md,
+    backgroundColor: '#1A222C',
+    borderRadius: Radii.sm,
     position: 'relative',
+    overflow: 'hidden',
+  },
+  exitLaneBand: {
+    position: 'absolute',
+    left: 0,
+    backgroundColor: 'rgba(250, 204, 21, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+  },
+  exitDash: {
+    width: 18,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(250, 204, 21, 0.38)',
   },
   exitGate: {
     position: 'absolute',
-    right: -18,
-    width: 22,
+    right: -24,
+    width: 28,
     backgroundColor: '#16A34A',
+    borderWidth: 1.5,
+    borderColor: '#FEF08A',
     borderTopRightRadius: 8,
     borderBottomRightRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
   },
-  carBody: {
+  exitText: {
+    fontSize: 7,
+    fontWeight: '900',
+    color: '#FEF08A',
+    letterSpacing: 0.4,
+    marginTop: -2,
+  },
+  carWrap: {
     position: 'absolute',
-    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.35)',
   },
-  windshield: {
-    position: 'absolute',
-    top: 6,
-    left: 8,
-    right: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.28)',
+  footer: { alignItems: 'center', paddingBottom: Spacing.md, gap: 8 },
+  levelDotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  footer: { alignItems: 'center', paddingBottom: Spacing.md, gap: 3 },
-  movesText: { ...Typography.badge, color: '#F8FAFC', fontSize: 13 },
+  levelDotBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelDotActive: {
+    backgroundColor: '#EF4444',
+    borderColor: '#FCA5A5',
+  },
+  levelDotText: {
+    ...Typography.badge,
+    color: '#94A3B8',
+    fontSize: 12,
+  },
+  levelDotTextActive: {
+    color: '#FFFFFF',
+  },
+  levelSummaryText: {
+    ...Typography.badge,
+    color: '#E2E8F0',
+    fontSize: 12.5,
+  },
   hintText: { ...Typography.caption, color: '#94A3B8', fontSize: 11 },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  pickerCard: {
+    width: '100%',
+    maxWidth: 360,
+    maxHeight: '78%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radii.xl,
+    padding: Spacing.lg,
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  pickerTitle: { ...Typography.cardTitle, color: '#0F172A' },
+  pickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  levelTile: {
+    width: 54,
+    height: 48,
+    borderRadius: Radii.md,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelTileActive: { backgroundColor: '#EF4444' },
+  levelTileNum: { ...Typography.badge, color: '#1E293B', fontSize: 14 },
+  levelTileSub: { fontSize: 8.5, color: '#64748B', fontWeight: '700', marginTop: -2 },
 });

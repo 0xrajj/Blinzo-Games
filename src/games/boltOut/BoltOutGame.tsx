@@ -83,9 +83,10 @@ function buildBoltLevel(level: number): { plates: PlateItem[]; bolts: BoltItem[]
 export const BoltOutGame: React.FC = () => {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { recordGameResult } = useBlinzo();
+  const { gameProgress, recordGameResult } = useBlinzo();
+  const unlockedLevel = Math.max(1, gameProgress.boltOut?.unlockedLevel ?? 1);
 
-  const [levelNum, setLevelNum] = useState(1);
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const initial = useMemo(() => buildBoltLevel(levelNum), [levelNum]);
   const [plates, setPlates] = useState<PlateItem[]>(initial.plates);
   const [bolts, setBolts] = useState<BoltItem[]>(initial.bolts);

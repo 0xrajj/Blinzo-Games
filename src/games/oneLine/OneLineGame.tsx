@@ -136,7 +136,7 @@ export const OneLineGame: React.FC = () => {
     Math.max(1, gameProgress.oneLine?.unlockedLevel ?? 1)
   );
 
-  const [levelNum, setLevelNum] = useState(1);
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const levelData = useMemo(() => buildOneLineLevel(levelNum), [levelNum]);
   const [pathNodes, setPathNodes] = useState<number[]>([]);
   const [usedEdges, setUsedEdges] = useState<Set<string>>(() => new Set());
