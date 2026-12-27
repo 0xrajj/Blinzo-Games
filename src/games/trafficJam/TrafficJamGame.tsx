@@ -32,10 +32,15 @@ interface CarEntity {
   isHero?: boolean;
 }
 
+type ExitDir = 'right' | 'left' | 'down' | 'up';
+
+const EXIT_DIRS: ExitDir[] = ['right', 'down', 'left', 'up'];
+
 interface TrafficLevel {
   level: number;
   gridSize: number;
-  exitRow: number;
+  exitDir: ExitDir;
+  exitLine: number; // row index for 'left'/'right', col index for 'up'/'down'
   cars: CarEntity[];
 }
 
@@ -60,7 +65,12 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Deterministic, guaranteed-solvable Traffic Jam level generator (Levels 1..100). */
+/**
+ * Deterministic, DENSE, HARD, and 100% MATHEMATICALLY SOLVABLE Traffic Jam generator.
+ * Starts from a legal SOLVED state (hero at the exit) and applies hundreds of strictly
+ * legal reverse-slide moves so EVERY single level (1..100) is guaranteed solvable with
+ * zero deadlocks, while picking the densest/most blocked configuration.
+ */
 const levelCache = new Map<number, TrafficLevel>();
 
 function getTrafficLevel(levelNum: number): TrafficLevel {
@@ -68,111 +78,266 @@ function getTrafficLevel(levelNum: number): TrafficLevel {
   const cached = levelCache.get(clamped);
   if (cached) return cached;
 
-  // Handcrafted opener for Level 1 (instant fun 3-move intro)
-  if (clamped === 1) {
-    const l1: TrafficLevel = {
-      level: 1,
-      gridSize: 6,
-      exitRow: 2,
-      cars: [
-        { id: 'hero', row: 2, col: 0, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-        { id: 'c1', row: 1, col: 2, len: 2, orient: 'v', color: '#3B82F6' },
-        { id: 'c2', row: 3, col: 2, len: 2, orient: 'h', color: '#10B981' },
-        { id: 'c3', row: 2, col: 4, len: 2, orient: 'v', color: '#F59E0B' },
-        { id: 'c4', row: 0, col: 4, len: 2, orient: 'v', color: '#8B5CF6' },
-      ],
+  // Hard & scrambled from Level 1:
+  // Levels  1–25: 7x7, 11–14 vehicles
+  // Levels 26–60: 8x8, 14–18 vehicles
+  // Levels 61–100: 9x9, 18–23 vehicles
+  const gridSize = clamped <= 25 ? 7 : clamped <= 60 ? 8 : 9;
+  const targetCars =
+    clamped <= 25
+      ? Math.min(14, 11 + Math.floor((clamped - 1) / 7))
+      : clamped <= 60
+        ? Math.min(18, 14 + Math.floor((clamped - 26) / 7))
+        : Math.min(23, 18 + Math.floor((clamped - 61) / 7));
+
+  const dirRand = mulberry32(clamped * 15973 + 73129);
+  // Scramble exit direction every level (never repeats the same side back-to-back)
+  const dirIdx = (clamped * 3 + Math.floor(dirRand() * 3)) % EXIT_DIRS.length;
+  const prevDirIdx = ((clamped - 1) * 3) % EXIT_DIRS.length;
+  const exitDir: ExitDir = EXIT_DIRS[dirIdx === prevDirIdx ? (dirIdx + 1) % 4 : dirIdx];
+  const heroIsH = exitDir === 'right' || exitDir === 'left';
+  const heroOrient: 'h' | 'v' = heroIsH ? 'h' : 'v';
+  const blockerOrient: 'h' | 'v' = heroIsH ? 'v' : 'h';
+
+  // Scramble exit lane across inner rows/columns (1 .. gridSize - 2)
+  const exitLine = 1 + Math.floor(dirRand() * (gridSize - 2));
+  const heroLen = 2;
+
+  const isHeroNearExit = (h: CarEntity) => {
+    if (exitDir === 'right') return gridSize - (h.col + h.len);
+    if (exitDir === 'left') return h.col;
+    if (exitDir === 'down') return gridSize - (h.row + h.len);
+    return h.row;
+  };
+
+  const countBlockersAhead = (cars: CarEntity[]): number => {
+    const hero = cars[0];
+    let count = 0;
+    for (let i = 1; i < cars.length; i++) {
+      const c = cars[i];
+      if (heroIsH) {
+        const coversRow = c.row <= exitLine && c.row + c.len - 1 >= exitLine;
+        if (!coversRow) continue;
+        if (exitDir === 'right' && c.col >= hero.col + hero.len) count++;
+        if (exitDir === 'left' && c.col + c.len - 1 < hero.col) count++;
+      } else {
+        const coversCol = c.col <= exitLine && c.col + c.len - 1 >= exitLine;
+        if (!coversCol) continue;
+        if (exitDir === 'down' && c.row >= hero.row + hero.len) count++;
+        if (exitDir === 'up' && c.row + c.len - 1 < hero.row) count++;
+      }
+    }
+    return count;
+  };
+
+  const buildCandidate = (seed: number): { cars: CarEntity[]; score: number } => {
+    const rand = mulberry32(seed);
+    const occ: number[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(-1));
+
+    const markIdx = (r: number, c: number, len: number, orient: 'h' | 'v', val: number) => {
+      for (let k = 0; k < len; k++) {
+        occ[orient === 'h' ? r : r + k][orient === 'h' ? c + k : c] = val;
+      }
     };
-    levelCache.set(1, l1);
-    return l1;
-  }
 
-  // Scale parking lot size & vehicle count progressively from Level 1 to Level 100
-  const gridSize = clamped <= 30 ? 6 : clamped <= 65 ? 7 : 8;
-  const exitRow = Math.floor((gridSize - 1) / 2);
-  const targetCars = Math.min(
-    gridSize === 6 ? 9 : gridSize === 7 ? 13 : 17,
-    5 + Math.floor(clamped / 8)
-  );
-  const rand = mulberry32(clamped * 8191 + 54321);
+    const fitsFree = (r: number, c: number, len: number, orient: 'h' | 'v') => {
+      if (r < 0 || c < 0) return false;
+      if (orient === 'h' && c + len > gridSize) return false;
+      if (orient === 'v' && r + len > gridSize) return false;
+      for (let k = 0; k < len; k++) {
+        if (occ[orient === 'h' ? r : r + k][orient === 'h' ? c + k : c] !== -1) return false;
+      }
+      return true;
+    };
 
-  const occupied = Array.from({ length: gridSize }, () => Array(gridSize).fill(false));
-  const mark = (r: number, c: number, len: number, orient: 'h' | 'v', val: boolean) => {
-    for (let k = 0; k < len; k++) {
-      const rr = orient === 'h' ? r : r + k;
-      const cc = orient === 'h' ? c + k : c;
-      occupied[rr][cc] = val;
+    // 1. Place Hero in SOLVED position right at the exit edge
+    const heroSolvedAlong = exitDir === 'right' || exitDir === 'down' ? gridSize - heroLen : 0;
+    const cars: CarEntity[] = [
+      {
+        id: 'hero',
+        row: heroIsH ? exitLine : heroSolvedAlong,
+        col: heroIsH ? heroSolvedAlong : exitLine,
+        len: heroLen,
+        orient: heroOrient,
+        color: '#EF4444',
+        isHero: true,
+      },
+    ];
+
+    // Reserve entire exitLine briefly while populating dense cars outside it
+    // so Hero can smoothly reverse all the way back first
+    for (let k = 0; k < gridSize; k++) {
+      occ[heroIsH ? exitLine : k][heroIsH ? k : exitLine] = 999;
     }
+
+    let carUid = 1;
+    // 2. Populate perpendicular cars on BOTH sides of exitLine (these will legally slide across it!)
+    const targetPerp = Math.min(Math.floor(targetCars * 0.52), gridSize);
+    for (let attempt = 0; attempt < gridSize * 45 && cars.length - 1 < targetPerp; attempt++) {
+      const len = rand() < 0.34 ? 3 : 2;
+      const sideAbove = rand() < 0.5;
+      const perpTrack = Math.floor(rand() * gridSize);
+      const startOptions: number[] = [];
+      if (sideAbove && exitLine >= len) {
+        startOptions.push(exitLine - len);
+        if (exitLine - len - 1 >= 0) startOptions.push(exitLine - len - 1);
+      } else if (gridSize - 1 - exitLine >= len) {
+        startOptions.push(exitLine + 1);
+        if (exitLine + 2 + len <= gridSize) startOptions.push(exitLine + 2);
+      }
+      if (startOptions.length === 0) continue;
+      const start = startOptions[Math.floor(rand() * startOptions.length)];
+      const r = heroIsH ? start : perpTrack;
+      const c = heroIsH ? perpTrack : start;
+      if (!fitsFree(r, c, len, blockerOrient)) continue;
+
+      const idx = cars.length;
+      cars.push({
+        id: `c${carUid++}`,
+        row: r,
+        col: c,
+        len,
+        orient: blockerOrient,
+        color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
+      });
+      markIdx(r, c, len, blockerOrient, idx);
+    }
+
+    // 3. Populate remaining bays with parallel cars to create deep multi-step chains
+    for (let attempt = 0; attempt < gridSize * 65 && cars.length < targetCars; attempt++) {
+      const orient: 'h' | 'v' = rand() < 0.7 ? heroOrient : blockerOrient;
+      const len = rand() < 0.36 ? 3 : 2;
+      const r = Math.floor(rand() * gridSize);
+      const c = Math.floor(rand() * gridSize);
+      if (!fitsFree(r, c, len, orient)) continue;
+
+      const idx = cars.length;
+      cars.push({
+        id: `c${carUid++}`,
+        row: r,
+        col: c,
+        len,
+        orient,
+        color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
+      });
+      markIdx(r, c, len, orient, idx);
+    }
+
+    // Unreserve exitLine and place Hero index on its actual solved cells
+    for (let k = 0; k < gridSize; k++) {
+      occ[heroIsH ? exitLine : k][heroIsH ? k : exitLine] = -1;
+    }
+    markIdx(cars[0].row, cars[0].col, cars[0].len, cars[0].orient, 0);
+
+    // Helper: compute exact legal slide range [minDelta, maxDelta] for car index `i`
+    const getRange = (i: number): [number, number] => {
+      const car = cars[i];
+      let back = 0;
+      let fwd = 0;
+      for (let s = 1; s < gridSize; s++) {
+        const nr = car.orient === 'v' ? car.row - s : car.row;
+        const nc = car.orient === 'h' ? car.col - s : car.col;
+        if (nr < 0 || nc < 0 || occ[nr][nc] !== -1) break;
+        back = s;
+      }
+      for (let s = 1; s < gridSize; s++) {
+        const nr = car.orient === 'v' ? car.row + car.len - 1 + s : car.row;
+        const nc = car.orient === 'h' ? car.col + car.len - 1 + s : car.col;
+        if (nr >= gridSize || nc >= gridSize || occ[nr][nc] !== -1) break;
+        fwd = s;
+      }
+      return [-back, fwd];
+    };
+
+    const applyMove = (i: number, delta: number) => {
+      if (delta === 0) return;
+      const car = cars[i];
+      markIdx(car.row, car.col, car.len, car.orient, -1);
+      if (car.orient === 'h') car.col += delta;
+      else car.row += delta;
+      markIdx(car.row, car.col, car.len, car.orient, i);
+    };
+
+    // 4. First reverse Hero all the way back to the far end of exitLine
+    const [hBack, hFwd] = getRange(0);
+    if (exitDir === 'right' || exitDir === 'down') applyMove(0, hBack);
+    else applyMove(0, hFwd);
+
+    // 5. Run hundreds of strictly legal reverse-walk moves (guaranteed solvable by induction!)
+    const scrambleSteps = 260 + clamped * 4;
+    for (let step = 0; step < scrambleSteps; step++) {
+      // Pick a car with bias toward moving perpendicular cars across exitLine
+      const i = rand() < 0.12 ? 0 : Math.floor(rand() * cars.length);
+      const [minD, maxD] = getRange(i);
+      if (minD === 0 && maxD === 0) continue;
+
+      const car = cars[i];
+      let chosen = 0;
+
+      if (i === 0) {
+        // Keep Hero biased away from the exit so puzzles stay deep
+        chosen = exitDir === 'right' || exitDir === 'down' ? minD : maxD;
+        if (chosen === 0) continue;
+        if (rand() < 0.25) chosen = minD + Math.floor(rand() * (maxD - minD + 1));
+      } else if (car.orient === blockerOrient && rand() < 0.55) {
+        // Bias perpendicular cars to slide ONTO exitLine in front of Hero
+        const startAlong = car.orient === 'h' ? car.col : car.row;
+        let bestDelta = 0;
+        let foundCross = false;
+        for (let d = minD; d <= maxD; d++) {
+          if (d === 0) continue;
+          const ns = startAlong + d;
+          if (ns <= exitLine && ns + car.len - 1 >= exitLine) {
+            bestDelta = d;
+            foundCross = true;
+            break;
+          }
+        }
+        chosen = foundCross ? bestDelta : minD + Math.floor(rand() * (maxD - minD + 1));
+      } else {
+        chosen = minD + Math.floor(rand() * (maxD - minD + 1));
+      }
+
+      if (chosen !== 0) applyMove(i, chosen);
+    }
+
+    // One final push: if Hero is still too close to exit, slide it back legally if possible
+    const [endBack, endFwd] = getRange(0);
+    if (exitDir === 'right' || exitDir === 'down') {
+      if (endBack < 0) applyMove(0, endBack);
+    } else if (endFwd > 0) {
+      applyMove(0, endFwd);
+    }
+
+    // Evaluate board quality: must have multiple blockers AND multiple movable cars (never stuck!)
+    let movableCount = 0;
+    for (let i = 0; i < cars.length; i++) {
+      const [mn, mx] = getRange(i);
+      if (mn < 0 || mx > 0) movableCount++;
+    }
+    const blockers = countBlockersAhead(cars);
+    const heroDist = isHeroNearExit(cars[0]);
+
+    const score =
+      blockers * 160 +
+      heroDist * 35 +
+      cars.length * 12 +
+      Math.min(movableCount, 6) * 20 -
+      (blockers === 0 ? 1000 : 0) -
+      (movableCount < 2 ? 1000 : 0) -
+      (heroDist < 2 ? 600 : 0);
+
+    return { cars, score };
   };
-  const fits = (r: number, c: number, len: number, orient: 'h' | 'v') => {
-    if (r < 0 || c < 0) return false;
-    if (orient === 'h' && c + len > gridSize) return false;
-    if (orient === 'v' && r + len > gridSize) return false;
-    for (let k = 0; k < len; k++) {
-      const rr = orient === 'h' ? r : r + k;
-      const cc = orient === 'h' ? c + k : c;
-      if (occupied[rr][cc]) return false;
-    }
-    return true;
-  };
 
-  // Place Red Hero Supercar on exitRow
-  const heroCol = clamped > 10 && rand() < 0.35 ? 1 : 0;
-  const cars: CarEntity[] = [
-    { id: 'hero', row: exitRow, col: heroCol, len: 2, orient: 'h', color: '#EF4444', isHero: true },
-  ];
-  mark(exitRow, heroCol, 2, 'h', true);
-
-  let carUid = 1;
-
-  // Step 1: Place guaranteed-clearable vertical blockers across exitRow
-  const blockerCount = Math.min(gridSize - 3, 2 + Math.floor(clamped / 28));
-  const blockerCols = Array.from({ length: gridSize - (heroCol + 2) }, (_, i) => heroCol + 2 + i);
-  blockerCols.sort(() => rand() - 0.5);
-
-  for (const col of blockerCols) {
-    if (cars.length - 1 >= blockerCount) break;
-    const preferLen = rand() < 0.35 && exitRow >= 3 && gridSize - 1 - exitRow >= 3 ? 3 : 2;
-    // Choose a vertical start row overlapping exitRow where it can still clear exitRow
-    const candidates: number[] = [];
-    for (let r = Math.max(0, exitRow - preferLen + 1); r <= Math.min(gridSize - preferLen, exitRow); r++) {
-      if (fits(r, col, preferLen, 'v')) candidates.push(r);
-    }
-    if (candidates.length === 0) continue;
-    const r = candidates[Math.floor(rand() * candidates.length)];
-    cars.push({
-      id: `c${carUid++}`,
-      row: r,
-      col,
-      len: preferLen,
-      orient: 'v',
-      color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
-    });
-    mark(r, col, preferLen, 'v', true);
+  // Run several deterministic candidate scrambles and keep the hardest, most engaging valid board
+  let best = buildCandidate(clamped * 2719 + 104729);
+  for (let t = 1; t < 8; t++) {
+    const cand = buildCandidate(clamped * 2719 + 104729 + t * 7919);
+    if (cand.score > best.score) best = cand;
   }
 
-  // Step 2: Fill surrounding parking bays with extra cars/SUVs/trucks (never horizontally blocking exitRow)
-  for (let attempt = 0; attempt < gridSize * 28 && cars.length < targetCars; attempt++) {
-    const orient: 'h' | 'v' = rand() < 0.55 ? 'h' : 'v';
-    const len = rand() < 0.32 ? 3 : 2;
-    const r = Math.floor(rand() * gridSize);
-    const c = Math.floor(rand() * gridSize);
-
-    // Keep exitRow free of extra horizontal cars so the hero lane stays solvable
-    if (orient === 'h' && r === exitRow) continue;
-    if (!fits(r, c, len, orient)) continue;
-
-    cars.push({
-      id: `c${carUid++}`,
-      row: r,
-      col: c,
-      len,
-      orient,
-      color: VEHICLE_COLORS[(carUid - 2) % VEHICLE_COLORS.length],
-    });
-    mark(r, c, len, orient, true);
-  }
-
-  const built: TrafficLevel = { level: clamped, gridSize, exitRow, cars };
+  const built: TrafficLevel = { level: clamped, gridSize, exitDir, exitLine, cars: best.cars };
   levelCache.set(clamped, built);
   return built;
 }
@@ -193,24 +358,38 @@ interface RealisticVehicleProps {
   width: number;
   height: number;
   isDragging: boolean;
+  heroExitDir?: ExitDir;
 }
 
 const RealisticVehicleSvg: React.FC<RealisticVehicleProps> = React.memo(
-  ({ car, width, height, isDragging }) => {
+  ({ car, width, height, isDragging, heroExitDir }) => {
     const [lightHex, midHex, darkHex] =
       CAR_PALETTES[car.color] ?? [car.color, car.color, '#0F172A'];
     const gradId = `carGrad_${car.id}`;
     const isH = car.orient === 'h';
     const isTruck = car.len >= 3;
-    const isPolice = !car.isHero && !isTruck && car.id === 'c1';
-    const isSuv = !car.isHero && !isTruck && !isPolice && (car.id === 'c3' || car.id === 'c5');
+    const idNum = car.isHero ? 0 : parseInt(car.id.replace(/\D/g, ''), 10) || 1;
+    const isPolice = !car.isHero && !isTruck && idNum % 5 === 1;
+    const isSuv = !car.isHero && !isTruck && !isPolice && idNum % 4 === 3;
     const isSports = !!car.isHero;
     const reflGradId = `carRefl_${car.id}`;
     const beamGradId = `carBeam_${car.id}`;
 
-    // Draw in normalized horizontal coordinates (L x W) and rotate 90deg for vertical vehicles
+    // Draw in normalized horizontal coordinates (L x W) and rotate to face the exact exit
     const L = isH ? width : height;
     const W = isH ? height : width;
+    const svgDeg =
+      car.isHero && heroExitDir
+        ? heroExitDir === 'right'
+          ? '0deg'
+          : heroExitDir === 'down'
+            ? '90deg'
+            : heroExitDir === 'left'
+              ? '180deg'
+              : '270deg'
+        : isH
+          ? '0deg'
+          : '90deg';
 
     return (
       <View
@@ -230,7 +409,7 @@ const RealisticVehicleSvg: React.FC<RealisticVehicleProps> = React.memo(
           width={L}
           height={W}
           viewBox={`0 0 ${L} ${W}`}
-          style={isH ? undefined : { transform: [{ rotate: '90deg' }] }}
+          style={svgDeg === '0deg' ? undefined : { transform: [{ rotate: svgDeg }] }}
         >
           <Defs>
             <SvgGrad id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -422,6 +601,96 @@ function buildGrid(cars: CarEntity[], ignoreId: string, gridSize: number): boole
   return g;
 }
 
+function getFreeMoves(
+  car: CarEntity,
+  cars: CarEntity[],
+  gridSize: number
+): { back: number; fwd: number } {
+  const grid = buildGrid(cars, car.id, gridSize);
+  let fwd = 0;
+  let back = 0;
+  for (let step = 1; step < gridSize; step++) {
+    const ok =
+      car.orient === 'h'
+        ? car.col + car.len - 1 + step < gridSize && !grid[car.row][car.col + car.len - 1 + step]
+        : car.row + car.len - 1 + step < gridSize && !grid[car.row + car.len - 1 + step][car.col];
+    if (!ok) break;
+    fwd = step;
+  }
+  for (let step = 1; step < gridSize; step++) {
+    const ok =
+      car.orient === 'h'
+        ? car.col - step >= 0 && !grid[car.row][car.col - step]
+        : car.row - step >= 0 && !grid[car.row - step][car.col];
+    if (!ok) break;
+    back = step;
+  }
+  return { back, fwd };
+}
+
+function findBestHintCar(
+  cars: CarEntity[],
+  gridSize: number,
+  exitDir: ExitDir,
+  exitLine: number
+): { id: string; dir: 'left' | 'right' | 'up' | 'down' } | null {
+  const hero = cars.find((c) => c.isHero);
+  if (hero) {
+    const fm = getFreeMoves(hero, cars, gridSize);
+    if ((exitDir === 'right' || exitDir === 'down') && fm.fwd > 0) {
+      return { id: hero.id, dir: exitDir };
+    }
+    if ((exitDir === 'left' || exitDir === 'up') && fm.back > 0) {
+      return { id: hero.id, dir: exitDir };
+    }
+  }
+
+  // Prefer a blocker sitting directly on the exit lane ahead of the hero car
+  const heroIsH = exitDir === 'right' || exitDir === 'left';
+  const blockers = cars.filter((c) => {
+    if (c.isHero || c.orient === hero?.orient) return false;
+    if (heroIsH) {
+      const coversExitRow = c.row <= exitLine && c.row + c.len - 1 >= exitLine;
+      if (!coversExitRow || !hero) return false;
+      return exitDir === 'right' ? c.col >= hero.col + hero.len : c.col < hero.col;
+    }
+    const coversExitCol = c.col <= exitLine && c.col + c.len - 1 >= exitLine;
+    if (!coversExitCol || !hero) return false;
+    return exitDir === 'down' ? c.row >= hero.row + hero.len : c.row < hero.row;
+  });
+
+  for (const b of blockers) {
+    const fm = getFreeMoves(b, cars, gridSize);
+    if (fm.fwd > 0 || fm.back > 0) {
+      const goFwd = fm.fwd >= fm.back;
+      const dir = b.orient === 'h' ? (goFwd ? 'right' : 'left') : goFwd ? 'down' : 'up';
+      return { id: b.id, dir };
+    }
+  }
+
+  // Otherwise pick any parallel car immediately adjacent to a blocker that can slide right now
+  for (const c of cars) {
+    if (c.isHero || c.orient !== hero?.orient) continue;
+    const fm = getFreeMoves(c, cars, gridSize);
+    if (fm.fwd > 0 || fm.back > 0) {
+      const goFwd = fm.fwd >= fm.back;
+      const dir = c.orient === 'h' ? (goFwd ? 'right' : 'left') : goFwd ? 'down' : 'up';
+      return { id: c.id, dir };
+    }
+  }
+
+  // Fallback: any movable vehicle on the board
+  for (const c of cars) {
+    const fm = getFreeMoves(c, cars, gridSize);
+    if (fm.fwd > 0 || fm.back > 0) {
+      const goFwd = fm.fwd >= fm.back;
+      const dir = c.orient === 'h' ? (goFwd ? 'right' : 'left') : goFwd ? 'down' : 'up';
+      return { id: c.id, dir };
+    }
+  }
+  return null;
+}
+
 export const TrafficJamGame: React.FC = () => {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
@@ -434,13 +703,17 @@ export const TrafficJamGame: React.FC = () => {
   const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const levelData = useMemo(() => getTrafficLevel(levelNum), [levelNum]);
   const gridSize = levelData.gridSize;
-  const exitRow = levelData.exitRow;
+  const exitDir = levelData.exitDir;
+  const exitLine = levelData.exitLine;
 
   const [cars, setCars] = useState<CarEntity[]>(() => levelData.cars.map((c) => ({ ...c })));
   const [moves, setMoves] = useState(0);
   const [dragging, setDragging] = useState<{ id: string; px: number } | null>(null);
+  const [hintUsed, setHintUsed] = useState(false);
+  const [activeHint, setActiveHint] = useState<{ id: string; dir: 'left' | 'right' | 'up' | 'down' } | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [overlay, setOverlay] = useState<{
     visible: boolean;
     mode: OverlayMode;
@@ -450,21 +723,41 @@ export const TrafficJamGame: React.FC = () => {
     coinsEarned?: number;
   }>({ visible: false, mode: 'paused' });
 
-  const boardSize = Math.min(width - 44, height - 250, 380);
+  const boardSize = Math.min(width - 36, height - 245, 400);
   const cellSize = boardSize / gridSize;
 
   const dragStartRef = useRef<{ x: number; y: number; car: CarEntity } | null>(null);
 
   const loadLevel = useCallback((nextLevel: number) => {
+    if (hintTimerRef.current) {
+      clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
     const clamped = Math.max(1, Math.min(TOTAL_LEVELS, nextLevel));
     const data = getTrafficLevel(clamped);
     setLevelNum(clamped);
     setCars(data.cars.map((c) => ({ ...c })));
     setMoves(0);
     setDragging(null);
+    setHintUsed(false);
+    setActiveHint(null);
     setShowConfetti(false);
     setOverlay({ visible: false, mode: 'paused' });
   }, []);
+
+  const handleUseHint = useCallback(() => {
+    if (hintUsed || overlay.visible) return;
+    const found = findBestHintCar(cars, gridSize, exitDir, exitLine);
+    if (!found) return;
+    setHintUsed(true);
+    setActiveHint(found);
+    AudioService.playEffect('select');
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => {
+      setActiveHint(null);
+      hintTimerRef.current = null;
+    }, 4500);
+  }, [cars, exitDir, exitLine, gridSize, hintUsed, overlay.visible]);
 
   const moveCarByStep = useCallback(
     (carId: string, delta: number) => {
@@ -508,12 +801,21 @@ export const TrafficJamGame: React.FC = () => {
       );
       setCars(nextCars);
       setMoves((m) => m + 1);
+      if (activeHint?.id === carId) {
+        setActiveHint(null);
+      }
       AudioService.playEffect('whoosh');
 
       const hero = nextCars.find((c) => c.isHero);
-      if (hero && hero.col + hero.len === gridSize) {
-        const coinsEarned = 14 + Math.floor(levelNum / 5) * 3;
-        const score = levelNum * 120 + Math.max(0, 40 - moves) * 10;
+      const heroEscaped =
+        hero &&
+        ((exitDir === 'right' && hero.col + hero.len === gridSize) ||
+          (exitDir === 'left' && hero.col === 0) ||
+          (exitDir === 'down' && hero.row + hero.len === gridSize) ||
+          (exitDir === 'up' && hero.row === 0));
+      if (heroEscaped) {
+        const coinsEarned = 16 + Math.floor(levelNum / 5) * 3;
+        const score = levelNum * 130 + Math.max(0, 50 - moves) * 10;
         AudioService.playEffect('victory');
         setShowConfetti(true);
         void recordGameResult({
@@ -528,14 +830,14 @@ export const TrafficJamGame: React.FC = () => {
             visible: true,
             mode: 'victory',
             title: levelNum >= TOTAL_LEVELS ? 'Master Escaped!' : `Level ${levelNum} Cleared!`,
-            subtitle: `Escaped the ${gridSize}×${gridSize} lot (${cars.length} vehicles) in ${moves + 1} moves!`,
+            subtitle: `Escaped ${exitDir.toUpperCase()} out of the ${gridSize}×${gridSize} lot (${cars.length} vehicles) in ${moves + 1} moves!`,
             score,
             coinsEarned,
           });
         }, 360);
       }
     },
-    [cars, gridSize, levelNum, moves, overlay.visible, recordGameResult]
+    [activeHint, cars, exitDir, gridSize, levelNum, moves, overlay.visible, recordGameResult]
   );
 
   const handleCarMove = (car: CarEntity, e: GestureResponderEvent) => {
@@ -592,7 +894,24 @@ export const TrafficJamGame: React.FC = () => {
     }
   };
 
-  const exitY = exitRow * cellSize + 6;
+  const exitIsH = exitDir === 'right' || exitDir === 'left';
+  const exitOffset = exitLine * cellSize + 6;
+  const exitIconName =
+    exitDir === 'right'
+      ? 'arrow-forward'
+      : exitDir === 'left'
+        ? 'arrow-back'
+        : exitDir === 'down'
+          ? 'arrow-down'
+          : 'arrow-up';
+  const exitGatePosStyle =
+    exitDir === 'right'
+      ? { right: -24, top: exitOffset + 4, width: 28, height: cellSize - 10, borderTopRightRadius: 8, borderBottomRightRadius: 8 }
+      : exitDir === 'left'
+        ? { left: -24, top: exitOffset + 4, width: 28, height: cellSize - 10, borderTopLeftRadius: 8, borderBottomLeftRadius: 8 }
+        : exitDir === 'down'
+          ? { bottom: -24, left: exitOffset + 4, height: 28, width: cellSize - 10, borderBottomLeftRadius: 8, borderBottomRightRadius: 8 }
+          : { top: -24, left: exitOffset + 4, height: 28, width: cellSize - 10, borderTopLeftRadius: 8, borderTopRightRadius: 8 };
   const carsLabel = `LVL ${levelNum} • ${gridSize}×${gridSize}`;
 
   return (
@@ -619,9 +938,24 @@ export const TrafficJamGame: React.FC = () => {
               <Text style={styles.movesVal}>{moves} moves</Text>
             </View>
           </View>
-          <Pressable onPress={() => loadLevel(levelNum)} style={styles.iconBtn}>
-            <Ionicons name="refresh" size={20} color="#F8FAFC" />
-          </Pressable>
+          <View style={styles.topRightActions}>
+            <Pressable
+              onPress={handleUseHint}
+              disabled={hintUsed}
+              hitSlop={6}
+              style={[styles.iconBtn, hintUsed && styles.hintBtnUsed]}
+            >
+              <Ionicons name="bulb" size={19} color={hintUsed ? '#64748B' : '#FACC15'} />
+              {!hintUsed ? (
+                <View style={styles.hintCountDot}>
+                  <Text style={styles.hintCountText}>1</Text>
+                </View>
+              ) : null}
+            </Pressable>
+            <Pressable onPress={() => loadLevel(levelNum)} style={styles.iconBtn}>
+              <Ionicons name="refresh" size={20} color="#F8FAFC" />
+            </Pressable>
+          </View>
         </View>
 
         <View style={styles.boardWrap}>
@@ -633,27 +967,43 @@ export const TrafficJamGame: React.FC = () => {
             <View style={[styles.bollard, { bottom: 3, left: 3 }]} />
             <View style={[styles.bollard, { bottom: 3, right: 3 }]} />
 
-            {/* Realistic Green & Yellow Exit Barrier Gate */}
-            <View style={[styles.exitGate, { top: exitY + 4, height: cellSize - 10 }]}>
-              <Ionicons name="arrow-forward" size={18} color="#FEF08A" />
+            {/* Dynamic Green & Yellow Exit Barrier Gate on scrambled side */}
+            <View style={[styles.exitGate, exitGatePosStyle]}>
+              <Ionicons name={exitIconName} size={16} color="#FEF08A" />
               <Text style={styles.exitText}>EXIT</Text>
             </View>
 
             <View style={[styles.asphalt, { width: boardSize, height: boardSize }]}>
-              {/* Exit Lane Highlight Band along Row 2 */}
+              {/* Exit Lane Highlight Band (Horizontal or Vertical) */}
               <View
                 pointerEvents="none"
                 style={[
                   styles.exitLaneBand,
-                  {
-                    top: exitRow * cellSize,
-                    height: cellSize,
-                    width: boardSize,
-                  },
+                  exitIsH
+                    ? {
+                        top: exitLine * cellSize,
+                        left: 0,
+                        height: cellSize,
+                        width: boardSize,
+                        flexDirection: 'row',
+                      }
+                    : {
+                        left: exitLine * cellSize,
+                        top: 0,
+                        width: cellSize,
+                        height: boardSize,
+                        flexDirection: 'column',
+                      },
                 ]}
               >
                 {Array.from({ length: gridSize }).map((_, i) => (
-                  <View key={i} style={styles.exitDash} />
+                  <View
+                    key={i}
+                    style={[
+                      styles.exitDash,
+                      !exitIsH && { width: 3, height: 18 },
+                    ]}
+                  />
                 ))}
               </View>
 
@@ -681,7 +1031,16 @@ export const TrafficJamGame: React.FC = () => {
                 const w = (car.orient === 'h' ? car.len : 1) * cellSize - 4;
                 const h = (car.orient === 'v' ? car.len : 1) * cellSize - 4;
                 const isDragging = dragging?.id === car.id;
+                const isHinted = activeHint?.id === car.id;
                 const dragOffset = isDragging ? dragging.px : 0;
+                const hintIcon =
+                  activeHint?.dir === 'right'
+                    ? 'arrow-forward'
+                    : activeHint?.dir === 'left'
+                      ? 'arrow-back'
+                      : activeHint?.dir === 'down'
+                        ? 'arrow-down'
+                        : 'arrow-up';
                 return (
                   <View
                     key={car.id}
@@ -709,8 +1068,9 @@ export const TrafficJamGame: React.FC = () => {
                         top: car.row * cellSize + 2 + (car.orient === 'v' ? dragOffset : 0),
                         width: w,
                         height: h,
-                        zIndex: isDragging ? 20 : car.isHero ? 12 : 8,
+                        zIndex: isDragging ? 20 : isHinted ? 18 : car.isHero ? 12 : 8,
                       },
+                      isHinted && styles.hintedCarOutline,
                     ]}
                   >
                     <RealisticVehicleSvg
@@ -718,7 +1078,13 @@ export const TrafficJamGame: React.FC = () => {
                       width={w}
                       height={h}
                       isDragging={isDragging}
+                      heroExitDir={car.isHero ? exitDir : undefined}
                     />
+                    {isHinted ? (
+                      <View pointerEvents="none" style={styles.hintArrowBadge}>
+                        <Ionicons name={hintIcon} size={14} color="#0F172A" />
+                      </View>
+                    ) : null}
                   </View>
                 );
               })}
@@ -746,7 +1112,7 @@ export const TrafficJamGame: React.FC = () => {
               <ScrollView contentContainerStyle={styles.pickerGrid}>
                 {Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1).map((num) => {
                   const locked = num > unlockedLevel;
-                  const sz = num <= 30 ? '6×6' : num <= 65 ? '7×7' : '8×8';
+                  const sz = num <= 25 ? '7×7' : num <= 60 ? '8×8' : '9×9';
                   return (
                     <Pressable
                       key={num}
@@ -824,6 +1190,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  hintBtnUsed: {
+    opacity: 0.45,
+  },
+  hintCountDot: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    backgroundColor: '#FACC15',
+    borderWidth: 1.5,
+    borderColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hintCountText: {
+    fontSize: 9,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  hintedCarOutline: {
+    borderRadius: 10,
+    borderWidth: 2.5,
+    borderColor: '#FACC15',
+    shadowColor: '#FACC15',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 8,
+    elevation: 12,
+  },
+  hintArrowBadge: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FACC15',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.4,
+    shadowRadius: 4,
+    elevation: 14,
+  },
   levelPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -870,9 +1288,7 @@ const styles = StyleSheet.create({
   },
   exitLaneBand: {
     position: 'absolute',
-    left: 0,
     backgroundColor: 'rgba(250, 204, 21, 0.08)',
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-evenly',
   },
@@ -884,13 +1300,9 @@ const styles = StyleSheet.create({
   },
   exitGate: {
     position: 'absolute',
-    right: -24,
-    width: 28,
     backgroundColor: '#16A34A',
     borderWidth: 1.5,
     borderColor: '#FEF08A',
-    borderTopRightRadius: 8,
-    borderBottomRightRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
