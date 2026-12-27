@@ -41,7 +41,8 @@ export type GameId =
   | 'flowConnect'
   | 'trafficJam'
   | 'blockFit'
-  | 'boltOut';
+  | 'boltOut'
+  | 'helixDrop';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 

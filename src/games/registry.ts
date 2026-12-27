@@ -122,6 +122,23 @@ export const GAMES_REGISTRY: GameDefinition[] = [
     route: '/game/blockFit',
   },
   {
+    id: 'helixDrop',
+    title: 'Helix Drop 3D',
+    tagline: 'PBR 3D Tower Drop & Smash!',
+    description:
+      'Spin a realistic concrete & steel 3D tower to drop your granite marble through gaps across 100 levels. Chain 3+ drops for Fireball Smash!',
+    category: '3D Action',
+    difficulty: 'Medium',
+    primaryColor: '#0EA5E9',
+    secondaryColor: '#F97316',
+    gradientColors: ['#0F172A', '#0284C7'],
+    accentColor: '#FACC15',
+    isFeatured: true,
+    isPopular: true,
+    is3D: true,
+    route: '/game/helixDrop',
+  },
+  {
     id: 'boltOut',
     title: 'Bolt Out',
     tagline: 'Unscrew & Drop Plates!',
