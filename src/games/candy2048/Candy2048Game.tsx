@@ -162,6 +162,7 @@ export const Candy2048Game: React.FC = () => {
 
   const [grid, setGrid] = useState<Grid>(() => createInitialGrid());
   const [score, setScore] = useState(0);
+  const [prevState, setPrevState] = useState<{ grid: Grid; score: number } | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [overlay, setOverlay] = useState<{
     visible: boolean;
@@ -179,6 +180,8 @@ export const Candy2048Game: React.FC = () => {
         const { next, moved, gained } = moveGrid(prev, dir);
         if (!moved) return prev;
 
+        // Save 1-step undo snapshot before applying move
+        setPrevState({ grid: prev.map((r) => [...r]), score });
         const nextScore = score + gained;
         setScore(nextScore);
         AudioService.playEffect(gained > 0 ? 'pop' : 'tap');
@@ -223,10 +226,19 @@ export const Candy2048Game: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [performMove]);
 
+  const handleUndo = () => {
+    if (!prevState || overlay.visible) return;
+    AudioService.playEffect('tap');
+    setGrid(prevState.grid);
+    setScore(prevState.score);
+    setPrevState(null);
+  };
+
   const resetGame = (showIntro = false) => {
     wonYetRef.current = false;
     setGrid(createInitialGrid());
     setScore(0);
+    setPrevState(null);
     setShowConfetti(false);
     setOverlay({ visible: showIntro, mode: 'intro' });
   };
@@ -277,8 +289,15 @@ export const Candy2048Game: React.FC = () => {
             ))}
           </View>
 
-          {/* Compact Directional Pad for effortless one-hand play */}
+          {/* Compact Directional Pad + 1-Step Undo */}
           <View style={styles.dpad}>
+            <Pressable
+              onPress={handleUndo}
+              disabled={!prevState}
+              style={[styles.dirBtn, Shadows.button, !prevState && { opacity: 0.4 }]}
+            >
+              <Ionicons name="arrow-undo" size={20} color="#F59E0B" />
+            </Pressable>
             <Pressable onPress={() => performMove('left')} style={[styles.dirBtn, Shadows.button]}>
               <Ionicons name="arrow-back" size={20} color={Colors.textPrimary} />
             </Pressable>
@@ -330,8 +349,20 @@ export const Candy2048Game: React.FC = () => {
               resetGame(false);
             }
           }}
-          secondaryLabel={overlay.mode === 'paused' ? 'Restart' : undefined}
-          onSecondary={overlay.mode === 'paused' ? () => resetGame(false) : undefined}
+          secondaryLabel={
+            overlay.mode === 'paused'
+              ? 'Restart'
+              : overlay.mode === 'victory'
+                ? 'Keep Playing'
+                : undefined
+          }
+          onSecondary={
+            overlay.mode === 'paused'
+              ? () => resetGame(false)
+              : overlay.mode === 'victory'
+                ? () => setOverlay((o) => ({ ...o, visible: false }))
+                : undefined
+          }
           tertiaryLabel={overlay.mode !== 'intro' ? 'Back to Hub' : undefined}
           onTertiary={overlay.mode !== 'intro' ? () => router.back() : undefined}
         />

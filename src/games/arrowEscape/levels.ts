@@ -251,3 +251,101 @@ export const ARROW_ESCAPE_LEVELS: ArrowLevel[] = [
     ],
   },
 ];
+
+function mulberry32AE(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const EXTRA_NAMES = [
+  'Spiral Gate',
+  'Crosswind',
+  'Twin Lock',
+  'Orbit Shift',
+  'Cipher Grid',
+  'Prism Turn',
+  'Apex Maze',
+  'Horizon',
+  'Vault Path',
+  'Starfield',
+];
+
+const ALL_DIRS: ArrowDirection[] = ['up', 'right', 'down', 'left'];
+const DIR_VEC: Record<ArrowDirection, { dr: number; dc: number }> = {
+  up: { dr: -1, dc: 0 },
+  right: { dr: 0, dc: 1 },
+  down: { dr: 1, dc: 0 },
+  left: { dr: 0, dc: -1 },
+};
+
+// Deterministically generate guaranteed-solvable Levels 11..100
+for (let lvlId = 11; lvlId <= 100; lvlId++) {
+  const rand = mulberry32AE(lvlId * 9311 + 401);
+  const gridSize = lvlId <= 30 ? 4 : lvlId <= 65 ? 5 : 6;
+  const targetArrows = Math.min(
+    gridSize * gridSize - 4,
+    gridSize === 4 ? 9 + Math.floor(rand() * 3) : gridSize === 5 ? 14 + Math.floor(rand() * 4) : 19 + Math.floor(rand() * 6)
+  );
+  const obstacleCount = gridSize === 4 ? 1 + (lvlId % 2) : gridSize === 5 ? 2 + (lvlId % 2) : 3 + (lvlId % 3);
+
+  const occupied = Array.from({ length: gridSize }, () => Array(gridSize).fill(false));
+  const obstacles: Array<{ row: number; col: number }> = [];
+
+  for (let i = 0; i < obstacleCount * 6 && obstacles.length < obstacleCount; i++) {
+    const r = Math.floor(rand() * gridSize);
+    const c = Math.floor(rand() * gridSize);
+    if (occupied[r][c]) continue;
+    occupied[r][c] = true;
+    obstacles.push({ row: r, col: c });
+  }
+
+  // Place arrows one by one only where their ray to the edge is currently clear
+  // (reverse removal order is guaranteed 100% solvable!)
+  const arrows: ArrowTile[] = [];
+  for (let attempt = 0; attempt < gridSize * gridSize * 12 && arrows.length < targetArrows; attempt++) {
+    const r = Math.floor(rand() * gridSize);
+    const c = Math.floor(rand() * gridSize);
+    if (occupied[r][c]) continue;
+
+    const dirs = [...ALL_DIRS].sort(() => rand() - 0.5);
+    let pickedDir: ArrowDirection | null = null;
+    for (const d of dirs) {
+      const { dr, dc } = DIR_VEC[d];
+      let rr = r + dr;
+      let cc = c + dc;
+      let clear = true;
+      while (rr >= 0 && rr < gridSize && cc >= 0 && cc < gridSize) {
+        if (occupied[rr][cc]) {
+          clear = false;
+          break;
+        }
+        rr += dr;
+        cc += dc;
+      }
+      if (clear) {
+        pickedDir = d;
+        break;
+      }
+    }
+    if (!pickedDir) continue;
+
+    occupied[r][c] = true;
+    arrows.push(makeArrow(`${lvlId}_${arrows.length}`, r, c, pickedDir, arrows.length + lvlId));
+  }
+
+  ARROW_ESCAPE_LEVELS.push({
+    id: lvlId,
+    name: `${EXTRA_NAMES[(lvlId - 11) % EXTRA_NAMES.length]} ${Math.floor((lvlId - 1) / 10) + 1}`,
+    gridSize,
+    maxMistakes: 3,
+    baseCoins: 25 + Math.floor(lvlId / 5) * 5,
+    obstacles,
+    arrows,
+  });
+}

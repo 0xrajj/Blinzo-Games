@@ -90,6 +90,7 @@ export const BubblePopGame: React.FC = () => {
     active: true,
   });
   const isAimingWebRef = useRef(false);
+  const boardOriginRef = useRef({ x: 0, y: 0 });
   const rafRef = useRef<number | null>(null);
 
   const stopLoop = useCallback(() => {
@@ -421,14 +422,31 @@ export const BubblePopGame: React.FC = () => {
     AudioService.playEffect('tap');
   };
 
+  const handleTouchGrant = (e: GestureResponderEvent) => {
+    if (simRef.current.shot || overlay.visible) return;
+    const { pageX, pageY, locationX, locationY } = e.nativeEvent;
+    if (typeof locationX === 'number' && typeof locationY === 'number') {
+      boardOriginRef.current = { x: pageX - locationX, y: pageY - locationY };
+    }
+    const { endX, endY } = computeAimEnd(
+      pageX - boardOriginRef.current.x,
+      pageY - boardOriginRef.current.y
+    );
+    setAimTarget({ x: endX, y: endY });
+  };
+
   const handleTouchMove = (e: GestureResponderEvent) => {
     if (simRef.current.shot || overlay.visible) return;
-    const { endX, endY } = computeAimEnd(e.nativeEvent.locationX, e.nativeEvent.locationY);
+    const lx = e.nativeEvent.pageX - boardOriginRef.current.x;
+    const ly = e.nativeEvent.pageY - boardOriginRef.current.y;
+    const { endX, endY } = computeAimEnd(lx, ly);
     setAimTarget({ x: endX, y: endY });
   };
 
   const handleShoot = (e: GestureResponderEvent) => {
-    fireAt(e.nativeEvent.locationX, e.nativeEvent.locationY);
+    const lx = e.nativeEvent.pageX - boardOriginRef.current.x;
+    const ly = e.nativeEvent.pageY - boardOriginRef.current.y;
+    fireAt(lx, ly);
   };
 
   const aimProps =
@@ -467,11 +485,17 @@ export const BubblePopGame: React.FC = () => {
           },
         }
       : {
+          collapsable: false,
+          pointerEvents: 'box-only' as const,
           onStartShouldSetResponder: () => true,
+          onStartShouldSetResponderCapture: () => true,
           onMoveShouldSetResponder: () => true,
-          onResponderGrant: handleTouchMove,
+          onMoveShouldSetResponderCapture: () => true,
+          onResponderTerminationRequest: () => false,
+          onResponderGrant: handleTouchGrant,
           onResponderMove: handleTouchMove,
           onResponderRelease: handleShoot,
+          onResponderTerminate: () => setAimTarget(null),
         };
 
   return (
@@ -511,18 +535,51 @@ export const BubblePopGame: React.FC = () => {
                   strokeDasharray="6 5"
                 />
 
-                {aimTarget && !shotPos ? (
-                  <Line
-                    x1={CANNON_X}
-                    y1={CANNON_Y}
-                    x2={aimTarget.x}
-                    y2={aimTarget.y}
-                    stroke={BUBBLE_TYPES[shooterColor].color}
-                    strokeWidth={3.5}
-                    strokeDasharray="6 6"
-                    strokeLinecap="round"
-                  />
-                ) : null}
+                {/* Ricochet Wall-Bounce Aim Trajectory Preview */}
+                {aimTarget && !shotPos ? (() => {
+                  const dx = aimTarget.x - CANNON_X;
+                  const dy = aimTarget.y - CANNON_Y;
+                  const len = Math.max(1e-4, Math.hypot(dx, dy));
+                  const ux = dx / len;
+                  const uy = dy / len;
+                  let wallT = Infinity;
+                  if (ux < -0.01) wallT = Math.min(wallT, (BUBBLE_R - CANNON_X) / ux);
+                  if (ux > 0.01) wallT = Math.min(wallT, (BOARD_W - BUBBLE_R - CANNON_X) / ux);
+                  const maxLen = Math.min(340, wallT);
+                  const bounceX = CANNON_X + ux * maxLen;
+                  const bounceY = CANNON_Y + uy * maxLen;
+                  const hasBounce = wallT < 340 && bounceY > BUBBLE_R + 10;
+                  const tailLen = hasBounce ? 130 : 0;
+                  const end2X = hasBounce ? bounceX - ux * tailLen : bounceX;
+                  const end2Y = hasBounce ? bounceY + uy * tailLen : bounceY;
+                  return (
+                    <>
+                      <Line
+                        x1={CANNON_X}
+                        y1={CANNON_Y}
+                        x2={bounceX}
+                        y2={bounceY}
+                        stroke={BUBBLE_TYPES[shooterColor].color}
+                        strokeWidth={3.5}
+                        strokeDasharray="6 6"
+                        strokeLinecap="round"
+                      />
+                      {hasBounce ? (
+                        <Line
+                          x1={bounceX}
+                          y1={bounceY}
+                          x2={Math.max(BUBBLE_R, Math.min(BOARD_W - BUBBLE_R, end2X))}
+                          y2={Math.max(BUBBLE_R, end2Y)}
+                          stroke={BUBBLE_TYPES[shooterColor].color}
+                          strokeWidth={2.5}
+                          strokeDasharray="5 7"
+                          opacity={0.72}
+                          strokeLinecap="round"
+                        />
+                      ) : null}
+                    </>
+                  );
+                })() : null}
 
                 {popRings.map((rg) => (
                   <Circle
@@ -537,7 +594,7 @@ export const BubblePopGame: React.FC = () => {
                   />
                 ))}
 
-                {sparks.map((sp) => (
+                {sparks.slice(-24).map((sp) => (
                   <Circle
                     key={sp.id}
                     cx={sp.x}

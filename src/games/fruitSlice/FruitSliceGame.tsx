@@ -366,12 +366,21 @@ export const FruitSliceGame: React.FC = () => {
     s.objects = s.objects.filter((o) => !o.sliced);
   };
 
+  const stageOriginRef = useRef({ x: 0, y: 0 });
+
   const handleTouchStart = (e: GestureResponderEvent) => {
-    startSwipeAt(e.nativeEvent.locationX, e.nativeEvent.locationY);
+    const { pageX, pageY, locationX, locationY } = e.nativeEvent;
+    if (typeof locationX === 'number' && typeof locationY === 'number') {
+      stageOriginRef.current = { x: pageX - locationX, y: pageY - locationY };
+    }
+    startSwipeAt(pageX - stageOriginRef.current.x, pageY - stageOriginRef.current.y);
   };
 
   const handleTouchMove = (e: GestureResponderEvent) => {
-    moveSwipeTo(e.nativeEvent.locationX, e.nativeEvent.locationY);
+    moveSwipeTo(
+      e.nativeEvent.pageX - stageOriginRef.current.x,
+      e.nativeEvent.pageY - stageOriginRef.current.y
+    );
   };
 
   const handleTouchEnd = () => {
@@ -410,11 +419,17 @@ export const FruitSliceGame: React.FC = () => {
           },
         }
       : {
+          collapsable: false,
+          pointerEvents: 'box-only' as const,
           onStartShouldSetResponder: () => true,
+          onStartShouldSetResponderCapture: () => true,
           onMoveShouldSetResponder: () => true,
+          onMoveShouldSetResponderCapture: () => true,
+          onResponderTerminationRequest: () => false,
           onResponderGrant: handleTouchStart,
           onResponderMove: handleTouchMove,
           onResponderRelease: handleTouchEnd,
+          onResponderTerminate: handleTouchEnd,
         };
 
   const bladeStr = bladePoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
@@ -465,7 +480,7 @@ export const FruitSliceGame: React.FC = () => {
             {/* SVG Juice Splashes & Razor Blade Trail */}
             <View pointerEvents="none" style={StyleSheet.absoluteFill}>
               <Svg width={STAGE_W} height={STAGE_H}>
-                {splashes.map((sp) => (
+                {splashes.slice(-16).map((sp) => (
                   <Circle
                     key={sp.id}
                     cx={sp.x}

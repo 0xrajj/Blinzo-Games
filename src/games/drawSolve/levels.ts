@@ -89,3 +89,81 @@ export const DRAW_SOLVE_LEVELS: DrawSolveLevel[] = [
     baseCoins: 55,
   },
 ];
+
+function mulberry32DS(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const DS_NAMES = [
+  'Sky Ramp',
+  'Canyon Hop',
+  'Twin Bounce',
+  'Glass Chute',
+  'Iron Divider',
+  'Valley Curve',
+  'Step Shelf',
+  'Deflector Arc',
+  'Bridge Run',
+  'Apex Drop',
+];
+
+// Expand Draw & Solve deterministically to 50 varied physics levels
+for (let id = 7; id <= 50; id++) {
+  const rand = mulberry32DS(id * 6133 + 881);
+  const leftStart = id % 2 === 1;
+  const start: Point2D = {
+    x: leftStart ? 52 + Math.floor(rand() * 48) : 240 + Math.floor(rand() * 48),
+    y: 52 + Math.floor(rand() * 34),
+  };
+  const goal: Point2D = {
+    x: leftStart ? 235 + Math.floor(rand() * 55) : 50 + Math.floor(rand() * 55),
+    y: 235 + Math.floor(rand() * 100),
+  };
+
+  const walls: StaticWall[] = [];
+  // Catch shelf directly under the goal so landing feels fair and rewarding
+  walls.push({
+    x1: Math.max(15, goal.x - 45),
+    y1: Math.min(380, goal.y + 34),
+    x2: Math.min(325, goal.x + 45),
+    y2: Math.min(380, goal.y + 34),
+  });
+
+  // Add 1 to 3 mid-air obstacles between start and goal
+  const extraWalls = Math.min(3, 1 + Math.floor(id / 16));
+  for (let w = 0; w < extraWalls; w++) {
+    const isVert = w === 0 && id % 3 === 0;
+    if (isVert) {
+      const vx = 140 + Math.floor(rand() * 60);
+      const vy = 125 + Math.floor(rand() * 75);
+      walls.push({ x1: vx, y1: vy, x2: vx, y2: Math.min(340, vy + 95 + Math.floor(rand() * 50)) });
+    } else {
+      const hy = 125 + w * 62 + Math.floor(rand() * 24);
+      const hx = 30 + Math.floor(rand() * 165);
+      const span = 65 + Math.floor(rand() * 65);
+      const tilt = Math.floor((rand() - 0.5) * 28);
+      walls.push({
+        x1: hx,
+        y1: hy,
+        x2: Math.min(315, hx + span),
+        y2: Math.max(95, Math.min(345, hy + tilt)),
+      });
+    }
+  }
+
+  DRAW_SOLVE_LEVELS.push({
+    id,
+    name: `${DS_NAMES[(id - 7) % DS_NAMES.length]} ${Math.floor((id - 1) / 5) + 1}`,
+    start,
+    goal,
+    walls,
+    baseCoins: 25 + Math.floor(id / 5) * 6,
+  });
+}

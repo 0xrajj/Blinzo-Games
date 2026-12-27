@@ -662,6 +662,29 @@ export const PerfectStackGame: React.FC = () => {
                 ))}
               </Animated.View>
 
+              {/* Subtle Vertical Alignment Guides above Top Block */}
+              {!overlay.visible && visibleBlocks.length > 0 ? (() => {
+                const topBlock = visibleBlocks[visibleBlocks.length - 1];
+                return (
+                  <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+                    <View
+                      style={{
+                        position: 'absolute',
+                        left: topBlock.x,
+                        bottom: visibleBlocks.length * BLOCK_HEIGHT + 16,
+                        width: topBlock.width,
+                        height: BLOCK_HEIGHT + 28,
+                        borderLeftWidth: 1,
+                        borderRightWidth: 1,
+                        borderColor: feverActive
+                          ? 'rgba(250,204,21,0.42)'
+                          : 'rgba(255,255,255,0.22)',
+                      }}
+                    />
+                  </View>
+                );
+              })() : null}
+
               {/* Moving Active Block */}
               {!overlay.visible ? (
                 <View

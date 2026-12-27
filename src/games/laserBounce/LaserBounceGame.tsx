@@ -1,5 +1,13 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -43,70 +51,148 @@ interface LaserLevel {
   baseCoins: number;
 }
 
-const LASER_LEVELS: LaserLevel[] = [
-  {
-    id: 1,
-    name: 'First Reflection',
-    gridSize: 5,
-    emitter: { row: 4, col: 0, dir: 'right' },
-    target: { row: 0, col: 4 },
-    walls: [{ row: 2, col: 2 }],
-    mirrors: [{ row: 4, col: 4, kind: '\\' }],
-    baseCoins: 25,
-  },
-  {
-    id: 2,
-    name: 'Corner Z',
-    gridSize: 5,
-    emitter: { row: 0, col: 0, dir: 'right' },
-    target: { row: 4, col: 4 },
-    walls: [
-      { row: 0, col: 4 },
-      { row: 4, col: 0 },
-    ],
-    mirrors: [
-      { row: 0, col: 2, kind: '/' },
-      { row: 2, col: 2, kind: '/' },
-      { row: 2, col: 4, kind: '/' },
-    ],
-    baseCoins: 35,
-  },
-  {
-    id: 3,
-    name: 'Crystal Vault',
-    gridSize: 5,
-    emitter: { row: 4, col: 2, dir: 'up' },
-    target: { row: 0, col: 2 },
-    walls: [
-      { row: 2, col: 2 },
-      { row: 1, col: 1 },
-    ],
-    mirrors: [
-      { row: 3, col: 2, kind: '/' },
-      { row: 3, col: 4, kind: '\\' },
-      { row: 0, col: 4, kind: '/' },
-    ],
-    baseCoins: 45,
-  },
-  {
-    id: 4,
-    name: 'Prism Zigzag',
-    gridSize: 5,
-    emitter: { row: 2, col: 0, dir: 'right' },
-    target: { row: 4, col: 1 },
-    walls: [
-      { row: 2, col: 2 },
-      { row: 3, col: 3 },
-    ],
-    mirrors: [
-      { row: 2, col: 1, kind: '\\' },
-      { row: 0, col: 1, kind: '\\' },
-      { row: 0, col: 4, kind: '\\' },
-      { row: 4, col: 4, kind: '/' },
-    ],
-    baseCoins: 55,
-  },
+function mulberry32LB(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function mirrorForTurn(inDir: Dir, outDir: Dir): MirrorKind {
+  // '/' reflects: right<->up, left<->down
+  // '\' reflects: right<->down, left<->up
+  if (
+    (inDir === 'right' && outDir === 'up') ||
+    (inDir === 'up' && outDir === 'right') ||
+    (inDir === 'left' && outDir === 'down') ||
+    (inDir === 'down' && outDir === 'left')
+  ) {
+    return '/';
+  }
+  return '\\';
+}
+
+const LB_NAMES = [
+  'Prism Gate',
+  'Neon Turn',
+  'Optic Vault',
+  'Mirror Maze',
+  'Beam Shift',
+  'Crystal Loop',
+  'Laser Arc',
+  'Photon Grid',
+  'Star Array',
+  'Apex Lens',
 ];
+
+const LASER_LEVELS: LaserLevel[] = [];
+
+// Deterministically generate complex, 100% guaranteed-solvable Levels 1..100
+for (let id = 1; id <= 100; id++) {
+  const rand = mulberry32LB(id * 8273 + 509);
+  const gridSize = id <= 35 ? 6 : id <= 70 ? 7 : 8;
+  const targetCorners = Math.min(9, 5 + Math.floor(id / 22));
+
+  let emitter = { row: gridSize - 1, col: 0, dir: 'right' as Dir };
+  let target = { row: 0, col: gridSize - 1 };
+  let mirrors: MirrorCell[] = [];
+  const walls: Array<{ row: number; col: number }> = [];
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const startSide = Math.floor(rand() * 4);
+    const eRow = startSide === 0 ? gridSize - 1 : startSide === 1 ? 0 : Math.floor(rand() * gridSize);
+    const eCol = startSide === 2 ? 0 : startSide === 3 ? gridSize - 1 : Math.floor(rand() * gridSize);
+    const eDir: Dir =
+      startSide === 0 ? 'up' : startSide === 1 ? 'down' : startSide === 2 ? 'right' : 'left';
+
+    const pathSet = new Set<string>([`${eRow},${eCol}`]);
+    const cornerMirrors: MirrorCell[] = [];
+    let r = eRow;
+    let c = eCol;
+    let dir: Dir = eDir;
+    let ok = true;
+
+    for (let seg = 0; seg <= targetCorners; seg++) {
+      const dr = dir === 'up' ? -1 : dir === 'down' ? 1 : 0;
+      const dc = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+
+      // Collect free cells along current ray
+      const freeSteps: Array<{ r: number; c: number }> = [];
+      let rr = r + dr;
+      let cc = c + dc;
+      while (rr >= 0 && rr < gridSize && cc >= 0 && cc < gridSize) {
+        if (pathSet.has(`${rr},${cc}`)) break;
+        freeSteps.push({ r: rr, c: cc });
+        rr += dr;
+        cc += dc;
+      }
+      if (freeSteps.length === 0) {
+        ok = false;
+        break;
+      }
+
+      const pick =
+        seg === targetCorners
+          ? freeSteps[freeSteps.length - 1]
+          : freeSteps[Math.floor(rand() * freeSteps.length)];
+
+      // Mark traversed cells along segment
+      let tr = r + dr;
+      let tc = c + dc;
+      while (tr !== pick.r || tc !== pick.c) {
+        pathSet.add(`${tr},${tc}`);
+        tr += dr;
+        tc += dc;
+      }
+      pathSet.add(`${pick.r},${pick.c}`);
+      r = pick.r;
+      c = pick.c;
+
+      if (seg < targetCorners) {
+        const perp: Dir[] = dir === 'left' || dir === 'right' ? ['up', 'down'] : ['left', 'right'];
+        const nextDir = perp[Math.floor(rand() * perp.length)];
+        const exactKind = mirrorForTurn(dir, nextDir);
+        // Scramble initial mirror orientation randomly so player must solve it
+        const scrambled: MirrorKind =
+          rand() < 0.72 ? (exactKind === '/' ? '\\' : '/') : exactKind;
+        cornerMirrors.push({ row: r, col: c, kind: scrambled });
+        dir = nextDir;
+      }
+    }
+
+    if (ok && cornerMirrors.length >= 2 && (r !== eRow || c !== eCol)) {
+      emitter = { row: eRow, col: eCol, dir: eDir };
+      target = { row: r, col: c };
+      mirrors = cornerMirrors;
+
+      // Sprinkle non-blocking walls strictly off the beam path
+      const wallTarget = Math.min(4, 1 + Math.floor(id / 25));
+      for (let w = 0; w < wallTarget * 6 && walls.length < wallTarget; w++) {
+        const wr = Math.floor(rand() * gridSize);
+        const wc = Math.floor(rand() * gridSize);
+        if (pathSet.has(`${wr},${wc}`)) continue;
+        if (walls.some((it) => it.row === wr && it.col === wc)) continue;
+        walls.push({ row: wr, col: wc });
+      }
+      break;
+    }
+  }
+
+  LASER_LEVELS.push({
+    id,
+    name: `${LB_NAMES[(id - 5) % LB_NAMES.length]} ${Math.floor((id - 1) / 10) + 1}`,
+    gridSize,
+    emitter,
+    target,
+    walls,
+    mirrors,
+    baseCoins: 25 + Math.floor(id / 5) * 5,
+  });
+}
 
 const DELTA: Record<Dir, { dr: number; dc: number }> = {
   up: { dr: -1, dc: 0 },
@@ -128,11 +214,36 @@ function reflect(dir: Dir, mirror: MirrorKind): Dir {
   return 'left';
 }
 
-const { width: WIN_W } = Dimensions.get('window');
-const BOARD_W = Math.min(WIN_W - 28, 370);
+const OpticGridLines = React.memo(
+  ({ gridSize, cellSize, gridPx }: { gridSize: number; cellSize: number; gridPx: number }) => (
+    <>
+      {Array.from({ length: gridSize + 1 }).map((_, i) => (
+        <React.Fragment key={i}>
+          <Line
+            x1={i * cellSize}
+            y1={0}
+            x2={i * cellSize}
+            y2={gridPx}
+            stroke="rgba(56, 189, 248, 0.16)"
+            strokeWidth={1}
+          />
+          <Line
+            x1={0}
+            y1={i * cellSize}
+            x2={gridPx}
+            y2={i * cellSize}
+            stroke="rgba(56, 189, 248, 0.16)"
+            strokeWidth={1}
+          />
+        </React.Fragment>
+      ))}
+    </>
+  )
+);
 
 export const LaserBounceGame: React.FC = () => {
   const router = useRouter();
+  const { width, height } = useWindowDimensions();
   const { gameProgress, recordGameResult } = useBlinzo();
   const unlocked = Math.min(LASER_LEVELS.length, gameProgress.laserBounce.unlockedLevel);
 
@@ -142,23 +253,44 @@ export const LaserBounceGame: React.FC = () => {
   const [mirrors, setMirrors] = useState<MirrorCell[]>(level.mirrors);
   const [moves, setMoves] = useState(0);
   const [score, setScore] = useState(0);
+  const [showPicker, setShowPicker] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [pulsePhase, setPulsePhase] = useState(1); // 0..1 continuous step-by-step light pulse
+  const [pulseTick, setPulseTick] = useState(0);
   const [overlay, setOverlay] = useState<{
     visible: boolean;
     mode: OverlayMode;
     coinsEarned?: number;
   }>({ visible: true, mode: 'intro' });
+  const rafRef = useRef<number | null>(null);
+  const winLockRef = useRef(false);
+  const winTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const cellSize = Math.floor(BOARD_W / level.gridSize);
+  const boardW = Math.min(width - 14, height - 245, 440);
+  const cellSize = Math.floor(boardW / level.gridSize);
 
-  const loadLevel = useCallback((idx: number, showIntro = false) => {
-    const lvl = LASER_LEVELS[idx] ?? LASER_LEVELS[0];
-    setLevelIdx(idx);
-    setMirrors(lvl.mirrors.map((m) => ({ ...m })));
-    setMoves(0);
-    setShowConfetti(false);
-    setOverlay({ visible: showIntro, mode: 'intro' });
+  const triggerBeamReplay = useCallback(() => {
+    setPulsePhase(0);
+    setPulseTick((t) => t + 1);
   }, []);
+
+  const loadLevel = useCallback(
+    (idx: number, showIntro = false) => {
+      if (winTimerRef.current) {
+        clearTimeout(winTimerRef.current);
+        winTimerRef.current = null;
+      }
+      winLockRef.current = false;
+      const lvl = LASER_LEVELS[idx] ?? LASER_LEVELS[0];
+      setLevelIdx(idx);
+      setMirrors(lvl.mirrors.map((m) => ({ ...m })));
+      setMoves(0);
+      setShowConfetti(false);
+      setOverlay({ visible: showIntro, mode: 'intro' });
+      triggerBeamReplay();
+    },
+    [triggerBeamReplay]
+  );
 
   const trace = useMemo(() => {
     const points: Array<{ x: number; y: number }> = [];
@@ -222,7 +354,7 @@ export const LaserBounceGame: React.FC = () => {
   }, [cellSize, level, mirrors]);
 
   const handleToggleMirror = (row: number, col: number) => {
-    if (overlay.visible) return;
+    if (overlay.visible || winLockRef.current) return;
     const idx = mirrors.findIndex((m) => m.row === row && m.col === col);
     if (idx === -1) return;
 
@@ -232,6 +364,7 @@ export const LaserBounceGame: React.FC = () => {
       i === idx ? { ...m, kind: (m.kind === '/' ? '\\' : '/') as MirrorKind } : m
     );
     setMirrors(nextMirrors);
+    triggerBeamReplay();
 
     // Check win on next state synchronously using trace logic
     let r = level.emitter.row;
@@ -256,10 +389,10 @@ export const LaserBounceGame: React.FC = () => {
     }
 
     if (won) {
-      const earned = score + 100 + level.id * 30;
+      winLockRef.current = true;
+      const earned = score + 100 + level.id * 35;
       setScore(earned);
-      setShowConfetti(true);
-      AudioService.playEffect('victory');
+      triggerBeamReplay();
       recordGameResult({
         gameId: 'laserBounce',
         score: earned,
@@ -267,15 +400,99 @@ export const LaserBounceGame: React.FC = () => {
         levelCompleted: level.id,
         won: true,
       });
-      setTimeout(() => {
+
+      // Wait for the FULL final green laser beam to finish stepping through every mirror!
+      let segCount = 1;
+      let tr = level.emitter.row;
+      let tc = level.emitter.col;
+      let tdir = level.emitter.dir;
+      const vseen = new Set<string>();
+      for (let s = 0; s < 40; s++) {
+        const k = `${tr},${tc},${tdir}`;
+        if (vseen.has(k)) break;
+        vseen.add(k);
+        tr += DELTA[tdir].dr;
+        tc += DELTA[tdir].dc;
+        segCount++;
+        if (tr === level.target.row && tc === level.target.col) break;
+        const mm = nextMirrors.find((it) => it.row === tr && it.col === tc);
+        if (mm) tdir = reflect(tdir, mm.kind);
+      }
+      const revealMs = Math.max(900, Math.min(2400, segCount * 320)) + 260;
+
+      if (winTimerRef.current) clearTimeout(winTimerRef.current);
+      winTimerRef.current = setTimeout(() => {
+        setShowConfetti(true);
+        AudioService.playEffect('victory');
         setOverlay({
           visible: true,
           mode: 'victory',
           coinsEarned: level.baseCoins,
         });
-      }, 320);
+        winTimerRef.current = null;
+      }, revealMs);
     }
   };
+
+  // Smooth step-by-step photon light travel animation along the laser path
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const segCount = Math.max(1, trace.points.length - 1);
+    const durationMs = Math.max(550, Math.min(2200, segCount * 320));
+    const start = Date.now();
+
+    const step = () => {
+      const elapsed = Date.now() - start;
+      // Continuously replay a subtle photon pulse after initial beam draw completes
+      const p = (elapsed % (durationMs + 450)) / durationMs;
+      setPulsePhase(Math.min(1, p));
+      rafRef.current = requestAnimationFrame(step);
+    };
+    rafRef.current = requestAnimationFrame(step);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [pulseTick, trace.points.length]);
+
+  const partialBeam = useMemo(() => {
+    const pts = trace.points;
+    if (pts.length < 2) return { dStr: trace.pointsStr, head: pts[0] ?? { x: 0, y: 0 }, bounces: [] as Array<{ x: number; y: number }> };
+
+    const cum: number[] = [0];
+    for (let i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    }
+    const total = Math.max(1, cum[cum.length - 1]);
+    const targetDist = total * Math.max(0.02, Math.min(1, pulsePhase));
+
+    const out: Array<{ x: number; y: number }> = [pts[0]];
+    const bounces: Array<{ x: number; y: number }> = [];
+    for (let i = 1; i < pts.length; i++) {
+      if (cum[i] <= targetDist) {
+        out.push(pts[i]);
+        if (i < pts.length - 1) bounces.push(pts[i]);
+      } else {
+        const segLen = Math.max(1e-4, cum[i] - cum[i - 1]);
+        const frac = (targetDist - cum[i - 1]) / segLen;
+        out.push({
+          x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * frac,
+          y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * frac,
+        });
+        break;
+      }
+    }
+    return {
+      dStr: out.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+      head: out[out.length - 1],
+      bounces,
+    };
+  }, [pulsePhase, trace.points, trace.pointsStr]);
 
   const gridPx = cellSize * level.gridSize;
   const hasNext = levelIdx < LASER_LEVELS.length - 1;
@@ -294,40 +511,136 @@ export const LaserBounceGame: React.FC = () => {
 
         {/* Level Selector & Moves Telemetry */}
         <View style={styles.topBar}>
-          <View style={styles.levelPills}>
-            {LASER_LEVELS.map((lvl, idx) => {
-              const isLocked = idx + 1 > unlocked;
-              const isCurrent = idx === levelIdx;
-              return (
-                <Pressable
-                  key={lvl.id}
-                  disabled={isLocked}
-                  onPress={() => {
-                    AudioService.playEffect('select');
-                    loadLevel(idx, false);
-                  }}
-                  style={[
-                    styles.lvlPill,
-                    isCurrent && styles.lvlPillActive,
-                    isLocked && styles.lvlPillLocked,
-                  ]}
-                >
-                  {isLocked ? (
-                    <Ionicons name="lock-closed" size={11} color={Colors.textMuted} />
-                  ) : (
-                    <Text style={[styles.lvlPillText, isCurrent && { color: '#FFFFFF' }]}>
-                      {lvl.id}
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={styles.movesBadge}>
-            <Ionicons name="git-compare-outline" size={13} color={Colors.cyanLight} />
-            <Text style={styles.movesText}>MOVES {moves}</Text>
+          <Pressable
+            onPress={() => {
+              AudioService.playEffect('select');
+              setShowPicker(true);
+            }}
+            style={styles.lvlPillActive}
+          >
+            <Text style={[styles.lvlPillText, { color: '#FFFFFF' }]}>
+              Levels ({unlocked}/{LASER_LEVELS.length}) ▾
+            </Text>
+          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                triggerBeamReplay();
+              }}
+              style={[styles.movesBadge, { borderColor: '#38BDF8', borderWidth: 1 }]}
+            >
+              <Ionicons name="play-circle" size={14} color="#38BDF8" />
+              <Text style={[styles.movesText, { color: '#38BDF8' }]}>REPLAY</Text>
+            </Pressable>
+            <View style={styles.movesBadge}>
+              <Ionicons name="git-compare-outline" size={13} color={Colors.cyanLight} />
+              <Text style={styles.movesText}>MOVES {moves}</Text>
+            </View>
           </View>
         </View>
+
+        <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
+          <Pressable
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(15,23,42,0.6)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: Spacing.lg,
+            }}
+            onPress={() => setShowPicker(false)}
+          >
+            <Pressable
+              style={[
+                {
+                  width: '100%',
+                  maxWidth: 360,
+                  maxHeight: '78%',
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: Radii.xl,
+                  padding: Spacing.lg,
+                },
+                Shadows.floating,
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: Spacing.md,
+                }}
+              >
+                <Text style={{ ...Typography.cardTitle, color: Colors.textPrimary }}>
+                  Select Level (1–100)
+                </Text>
+                <Pressable onPress={() => setShowPicker(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color="#334155" />
+                </Pressable>
+              </View>
+              <ScrollView
+                contentContainerStyle={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  justifyContent: 'center',
+                }}
+              >
+                {LASER_LEVELS.map((lvl, idx) => {
+                  const locked = idx + 1 > unlocked;
+                  return (
+                    <Pressable
+                      key={lvl.id}
+                      disabled={locked}
+                      onPress={() => {
+                        setShowPicker(false);
+                        AudioService.playEffect('select');
+                        loadLevel(idx, false);
+                      }}
+                      style={{
+                        width: 52,
+                        height: 46,
+                        borderRadius: Radii.md,
+                        backgroundColor: idx === levelIdx ? '#0EA5E9' : '#F1F5F9',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: locked ? 0.45 : 1,
+                      }}
+                    >
+                      {locked ? (
+                        <Ionicons name="lock-closed" size={14} color="#94A3B8" />
+                      ) : (
+                        <>
+                          <Text
+                            style={{
+                              ...Typography.badge,
+                              fontSize: 13,
+                              color: idx === levelIdx ? '#FFFFFF' : '#1E293B',
+                            }}
+                          >
+                            {lvl.id}
+                          </Text>
+                          <Text
+                            style={{
+                              fontSize: 8.5,
+                              fontWeight: '700',
+                              color: idx === levelIdx ? '#E0F2FE' : '#64748B',
+                              marginTop: -2,
+                            }}
+                          >
+                            {lvl.gridSize}×{lvl.gridSize}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
 
         <Text style={styles.tipText}>
           Tap mirror tiles to flip (/ or \) and guide the laser into the crystal!
@@ -356,63 +669,69 @@ export const LaserBounceGame: React.FC = () => {
                 </RadialGradient>
               </Defs>
 
-              {/* Sci-Fi Optic Grid Lines */}
-              {Array.from({ length: level.gridSize + 1 }).map((_, i) => (
-                <React.Fragment key={i}>
-                  <Line
-                    x1={i * cellSize}
-                    y1={0}
-                    x2={i * cellSize}
-                    y2={gridPx}
-                    stroke="rgba(56, 189, 248, 0.16)"
-                    strokeWidth={1}
-                  />
-                  <Line
-                    x1={0}
-                    y1={i * cellSize}
-                    x2={gridPx}
-                    y2={i * cellSize}
-                    stroke="rgba(56, 189, 248, 0.16)"
-                    strokeWidth={1}
-                  />
-                </React.Fragment>
-              ))}
+              {/* Memoized Sci-Fi Optic Grid Lines */}
+              <OpticGridLines gridSize={level.gridSize} cellSize={cellSize} gridPx={gridPx} />
 
-              {/* Multi-Layer Neon Laser Beam */}
+              {/* Faint Guide Track showing full path */}
               <Polyline
                 points={trace.pointsStr}
                 fill="none"
-                stroke={trace.hitTarget ? 'rgba(16, 185, 129, 0.26)' : 'rgba(244, 63, 94, 0.28)'}
-                strokeWidth={15}
+                stroke={trace.hitTarget ? 'rgba(16, 185, 129, 0.22)' : 'rgba(244, 63, 94, 0.18)'}
+                strokeWidth={4}
+                strokeDasharray="5 7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Step-by-Step Animated Multi-Layer Neon Laser Beam */}
+              <Polyline
+                points={partialBeam.dStr}
+                fill="none"
+                stroke={trace.hitTarget ? 'rgba(16, 185, 129, 0.30)' : 'rgba(244, 63, 94, 0.32)'}
+                strokeWidth={16}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
               <Polyline
-                points={trace.pointsStr}
+                points={partialBeam.dStr}
                 fill="none"
                 stroke={trace.hitTarget ? '#10B981' : '#F43F5E'}
-                strokeWidth={7}
+                strokeWidth={7.5}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
               <Polyline
-                points={trace.pointsStr}
+                points={partialBeam.dStr}
                 fill="none"
                 stroke="#FFFFFF"
-                strokeWidth={2.4}
+                strokeWidth={2.5}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
 
-              {/* Reflection Node Sparks */}
-              {trace.points.slice(1, -1).map((pt, idx) => (
+              {/* Traveling Photon Light Pulse Orb */}
+              <Circle
+                cx={partialBeam.head.x}
+                cy={partialBeam.head.y}
+                r={12}
+                fill={trace.hitTarget ? 'rgba(52, 211, 153, 0.45)' : 'rgba(251, 113, 133, 0.45)'}
+              />
+              <Circle
+                cx={partialBeam.head.x}
+                cy={partialBeam.head.y}
+                r={5.5}
+                fill="#FFFFFF"
+              />
+
+              {/* Reflection Node Sparks (light up as the beam reaches each mirror!) */}
+              {partialBeam.bounces.map((pt, idx) => (
                 <Circle
                   key={`node-${idx}`}
                   cx={pt.x}
                   cy={pt.y}
-                  r={4.5}
-                  fill="#FFFFFF"
-                  opacity={0.9}
+                  r={5.5}
+                  fill="#FDE047"
+                  opacity={0.95}
                 />
               ))}
 

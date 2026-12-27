@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Dimensions,
   GestureResponderEvent,
+  Modal,
   Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -77,28 +80,60 @@ interface PowerCapsule {
   kind: 'wide' | 'bonus';
 }
 
+const TOTAL_LEVELS = 100;
+const PATTERN_NAMES = [
+  'Wall',
+  'Arch',
+  'Diamond',
+  'Checker',
+  'Towers',
+  'Pyramid',
+  'Fortress',
+  'Stripes',
+];
+
 function buildBricks(levelNum: number): Brick[] {
-  const cols = 6;
-  const rows = Math.min(6, 3 + levelNum);
-  const gap = 6;
+  const clamped = Math.max(1, Math.min(TOTAL_LEVELS, levelNum));
+  const cols = clamped >= 15 ? 7 : 6;
+  const rows = Math.min(7, 4 + Math.floor((clamped - 1) / 14));
+  const gap = 5.5;
   const padX = 12;
   const bw = (STAGE_W - padX * 2 - gap * (cols - 1)) / cols;
-  const bh = 21;
+  const bh = rows >= 7 ? 18 : 20;
+  const pattern = (clamped - 1) % PATTERN_NAMES.length;
   const list: Brick[] = [];
   let id = 1;
 
+  const midC = (cols - 1) / 2;
+  const midR = (rows - 1) / 2;
+
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const armored = levelNum >= 2 && r === 0;
+      // Deterministic sculpted patterns across Levels 1..100
+      let place = true;
+      if (pattern === 1 && r >= rows - 2 && Math.abs(c - midC) < 1.2) place = false; // Arch
+      if (pattern === 2 && Math.abs(r - midR) + Math.abs(c - midC) > midC + 1.1) place = false; // Diamond
+      if (pattern === 3 && (r + c) % 2 === 1 && r > 0) place = false; // Checker
+      if (pattern === 4 && Math.abs(c - midC) < 0.65 && r < rows - 1) place = false; // Twin Towers
+      if (pattern === 5 && Math.abs(c - midC) > r + 0.8) place = false; // Pyramid
+      if (pattern === 6 && r > 0 && r < rows - 1 && c > 0 && c < cols - 1 && (r + c) % 2 === 0) place = false; // Fortress
+      if (pattern === 7 && r % 2 === 1 && c % 3 === 1) place = false; // Stripes
+
+      if (!place) continue;
+
+      const isTopArmor = clamped >= 2 && r === 0;
+      const isHeavyArmor = clamped >= 20 && r <= 1 && (c === 0 || c === cols - 1);
+      const hp = isHeavyArmor ? 3 : isTopArmor ? 2 : 1;
+
       list.push({
         id: id++,
         x: padX + c * (bw + gap),
         y: 26 + r * (bh + gap),
         w: bw,
         h: bh,
-        themeIdx: r % BRICK_THEMES.length,
-        hp: armored ? 2 : 1,
-        maxHp: armored ? 2 : 1,
+        themeIdx: (r + clamped) % BRICK_THEMES.length,
+        hp,
+        maxHp: hp,
         alive: true,
       });
     }
@@ -106,18 +141,58 @@ function buildBricks(levelNum: number): Brick[] {
   return list;
 }
 
+const BrickLayer = React.memo(({ bricks }: { bricks: Brick[] }) => (
+  <>
+    {bricks.map((b) =>
+      b.alive ? (
+        <G key={b.id}>
+          <Rect
+            x={b.x}
+            y={b.y}
+            width={b.w}
+            height={b.h}
+            rx={5}
+            fill={
+              b.hp >= 3
+                ? '#F59E0B'
+                : b.hp === 2
+                  ? 'url(#armorGrad)'
+                  : `url(#brickGrad-${b.themeIdx})`
+            }
+            stroke={b.hp > 1 ? '#F8FAFC' : 'rgba(255,255,255,0.45)'}
+            strokeWidth={b.hp > 1 ? 1.8 : 1}
+          />
+          <Rect
+            x={b.x + 4}
+            y={b.y + 3}
+            width={Math.max(4, b.w - 8)}
+            height={3.5}
+            rx={2}
+            fill="rgba(255, 255, 255, 0.42)"
+          />
+        </G>
+      ) : null
+    )}
+  </>
+));
+
 export const BrickBreakerGame: React.FC = () => {
   const router = useRouter();
-  const { highScores, recordGameResult } = useBlinzo();
+  const { gameProgress, highScores, recordGameResult } = useBlinzo();
+  const unlockedLevel = Math.min(
+    TOTAL_LEVELS,
+    Math.max(1, gameProgress.brickBreaker?.unlockedLevel ?? 1)
+  );
 
-  const [levelNum, setLevelNum] = useState(1);
+  const [levelNum, setLevelNum] = useState(() => unlockedLevel);
   const [paddleX, setPaddleX] = useState((STAGE_W - BASE_PADDLE_W) / 2);
   const [paddleW, setPaddleW] = useState(BASE_PADDLE_W);
   const [ballPos, setBallPos] = useState({ x: STAGE_W / 2, y: PADDLE_Y - BALL_R - 2 });
   const [trail, setTrail] = useState<Array<{ x: number; y: number }>>([]);
-  const [bricks, setBricks] = useState<Brick[]>(() => buildBricks(1));
+  const [bricks, setBricks] = useState<Brick[]>(() => buildBricks(unlockedLevel));
   const [particles, setParticles] = useState<SparkParticle[]>([]);
   const [capsules, setCapsules] = useState<PowerCapsule[]>([]);
+  const [showPicker, setShowPicker] = useState(false);
   const [combo, setCombo] = useState(0);
   const [lives, setLives] = useState(3);
   const [score, setScore] = useState(0);
@@ -138,18 +213,19 @@ export const BrickBreakerGame: React.FC = () => {
     vx: 3.6,
     vy: -4.4,
     trail: [] as Array<{ x: number; y: number }>,
-    bricks: buildBricks(1),
+    bricks: buildBricks(unlockedLevel),
     particles: [] as SparkParticle[],
     capsules: [] as PowerCapsule[],
     combo: 0,
     lives: 3,
     score: 0,
-    levelNum: 1,
+    levelNum: unlockedLevel,
     nextId: 1000,
     lastFrame: 0,
     playing: false,
     keys: { left: false, right: false },
   });
+  const stageOriginXRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const stageRef = useRef<React.ComponentRef<typeof View> | null>(null);
 
@@ -411,9 +487,10 @@ export const BrickBreakerGame: React.FC = () => {
   const loadLevel = useCallback(
     (lvl: number, showIntro = false) => {
       stopLoop();
+      const clamped = Math.max(1, Math.min(TOTAL_LEVELS, lvl));
       const midX = (STAGE_W - BASE_PADDLE_W) / 2;
-      const newBricks = buildBricks(lvl);
-      const speedBoost = 1 + (lvl - 1) * 0.12;
+      const newBricks = buildBricks(clamped);
+      const speedBoost = Math.min(1.85, 1 + (clamped - 1) * 0.04);
       simRef.current = {
         paddleX: midX,
         paddleW: BASE_PADDLE_W,
@@ -428,14 +505,14 @@ export const BrickBreakerGame: React.FC = () => {
         capsules: [],
         combo: 0,
         lives: 3,
-        score: lvl === 1 ? 0 : simRef.current.score,
-        levelNum: lvl,
+        score: clamped === 1 ? 0 : simRef.current.score,
+        levelNum: clamped,
         nextId: 1000,
         lastFrame: 0,
         playing: !showIntro,
         keys: { left: false, right: false },
       };
-      setLevelNum(lvl);
+      setLevelNum(clamped);
       setPaddleX(midX);
       setPaddleW(BASE_PADDLE_W);
       setBallPos({ x: STAGE_W / 2, y: PADDLE_Y - BALL_R - 2 });
@@ -445,7 +522,7 @@ export const BrickBreakerGame: React.FC = () => {
       setCapsules([]);
       setCombo(0);
       setLives(3);
-      if (lvl === 1) setScore(0);
+      if (clamped === 1) setScore(0);
       setShowConfetti(false);
       setOverlay({ visible: showIntro, mode: 'intro' });
       if (!showIntro) startLoop();
@@ -480,10 +557,23 @@ export const BrickBreakerGame: React.FC = () => {
           },
         }
       : {
+          collapsable: false,
+          pointerEvents: 'box-only' as const,
           onStartShouldSetResponder: () => true,
+          onStartShouldSetResponderCapture: () => true,
           onMoveShouldSetResponder: () => true,
-          onResponderGrant: (e: GestureResponderEvent) => movePaddleTo(e.nativeEvent.locationX),
-          onResponderMove: (e: GestureResponderEvent) => movePaddleTo(e.nativeEvent.locationX),
+          onMoveShouldSetResponderCapture: () => true,
+          onResponderTerminationRequest: () => false,
+          onResponderGrant: (e: GestureResponderEvent) => {
+            const { pageX, locationX } = e.nativeEvent;
+            if (typeof locationX === 'number') {
+              stageOriginXRef.current = pageX - locationX;
+            }
+            movePaddleTo(pageX - stageOriginXRef.current);
+          },
+          onResponderMove: (e: GestureResponderEvent) => {
+            movePaddleTo(e.nativeEvent.pageX - stageOriginXRef.current);
+          },
         };
 
   return (
@@ -491,7 +581,7 @@ export const BrickBreakerGame: React.FC = () => {
       <SafeAreaView style={styles.safeArea}>
         <GameHUD
           title="Brick Breaker"
-          levelLabel={`LVL ${levelNum} • BEST ${Math.max(highScores.brickBreaker, score)}`}
+          levelLabel={`LVL ${levelNum} • ${PATTERN_NAMES[(levelNum - 1) % PATTERN_NAMES.length]}`}
           score={score}
           accentColor={Colors.electricBlue}
           onPause={() => {
@@ -499,7 +589,7 @@ export const BrickBreakerGame: React.FC = () => {
             stopLoop();
             setOverlay({ visible: true, mode: 'paused' });
           }}
-          onRestart={() => loadLevel(1, false)}
+          onRestart={() => loadLevel(levelNum, false)}
         />
 
         <View style={styles.statusRow}>
@@ -513,12 +603,19 @@ export const BrickBreakerGame: React.FC = () => {
               />
             ))}
           </View>
-          <View style={styles.comboPill}>
-            <Ionicons name="flame" size={13} color={combo > 2 ? '#F59E0B' : Colors.electricBlue} />
+          <Pressable
+            onPress={() => {
+              simRef.current.playing = false;
+              stopLoop();
+              setShowPicker(true);
+            }}
+            style={styles.comboPill}
+          >
+            <Ionicons name="grid" size={13} color={Colors.electricBlue} />
             <Text style={styles.comboText}>
-              {combo > 1 ? `Combo x${combo}!` : 'Slide to bounce & catch power-ups!'}
+              {combo > 1 ? `Combo x${combo}!` : `Levels (${unlockedLevel}/100)`}
             </Text>
-          </View>
+          </Pressable>
         </View>
 
         <View style={styles.stageWrap}>
@@ -572,31 +669,8 @@ export const BrickBreakerGame: React.FC = () => {
                   />
                 ))}
 
-                {/* 3D Beveled Neon Bricks */}
-                {bricks
-                  .filter((b) => b.alive)
-                  .map((b) => (
-                    <G key={b.id}>
-                      <Rect
-                        x={b.x}
-                        y={b.y}
-                        width={b.w}
-                        height={b.h}
-                        rx={5}
-                        fill={b.hp > 1 ? 'url(#armorGrad)' : `url(#brickGrad-${b.themeIdx})`}
-                        stroke={b.hp > 1 ? '#F8FAFC' : 'rgba(255,255,255,0.45)'}
-                        strokeWidth={b.hp > 1 ? 1.8 : 1}
-                      />
-                      <Rect
-                        x={b.x + 4}
-                        y={b.y + 3}
-                        width={Math.max(4, b.w - 8)}
-                        height={3.5}
-                        rx={2}
-                        fill="rgba(255, 255, 255, 0.42)"
-                      />
-                    </G>
-                  ))}
+                {/* Memoized 3D Beveled Neon Bricks */}
+                <BrickLayer bricks={bricks} />
 
                 {/* Power-Up Capsules */}
                 {capsules.map((cap) => (
@@ -692,6 +766,50 @@ export const BrickBreakerGame: React.FC = () => {
           </View>
         </View>
 
+        <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
+          <Pressable style={styles.modalBackdrop} onPress={() => setShowPicker(false)}>
+            <Pressable style={[styles.pickerCard, Shadows.floating]} onPress={(e) => e.stopPropagation()}>
+              <View style={styles.pickerHeader}>
+                <Text style={styles.pickerTitle}>Select Level (1–100)</Text>
+                <Pressable onPress={() => setShowPicker(false)} hitSlop={8}>
+                  <Ionicons name="close" size={22} color="#334155" />
+                </Pressable>
+              </View>
+              <ScrollView contentContainerStyle={styles.pickerGrid}>
+                {Array.from({ length: TOTAL_LEVELS }, (_, i) => i + 1).map((num) => {
+                  const locked = num > unlockedLevel;
+                  return (
+                    <Pressable
+                      key={num}
+                      disabled={locked}
+                      onPress={() => {
+                        setShowPicker(false);
+                        loadLevel(num, false);
+                      }}
+                      style={[
+                        styles.levelTile,
+                        num === levelNum && styles.levelTileActive,
+                        locked && { opacity: 0.45 },
+                      ]}
+                    >
+                      {locked ? (
+                        <Ionicons name="lock-closed" size={14} color="#94A3B8" />
+                      ) : (
+                        <>
+                          <Text style={[styles.levelTileNum, num === levelNum && { color: '#FFFFFF' }]}>{num}</Text>
+                          <Text style={[styles.levelTileSub, num === levelNum && { color: '#E0F2FE' }]}>
+                            {PATTERN_NAMES[(num - 1) % PATTERN_NAMES.length]}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
         <GameOverlayModal
           visible={overlay.visible}
           mode={overlay.mode}
@@ -731,13 +849,13 @@ export const BrickBreakerGame: React.FC = () => {
               simRef.current.playing = true;
               startLoop();
             } else if (overlay.mode === 'victory') {
-              loadLevel(levelNum + 1, false);
+              loadLevel(levelNum < TOTAL_LEVELS ? levelNum + 1 : 1, false);
             } else {
-              loadLevel(1, false);
+              loadLevel(levelNum, false);
             }
           }}
           secondaryLabel={overlay.mode === 'paused' ? 'Restart' : undefined}
-          onSecondary={overlay.mode === 'paused' ? () => loadLevel(1, false) : undefined}
+          onSecondary={overlay.mode === 'paused' ? () => loadLevel(levelNum, false) : undefined}
           tertiaryLabel={overlay.mode !== 'intro' ? 'Back to Hub' : undefined}
           onTertiary={overlay.mode !== 'intro' ? () => router.back() : undefined}
         />
@@ -796,4 +914,38 @@ const styles = StyleSheet.create({
     borderColor: '#38BDF8',
     overflow: 'hidden',
   },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.58)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  pickerCard: {
+    width: '100%',
+    maxWidth: 360,
+    maxHeight: '78%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radii.xl,
+    padding: Spacing.lg,
+  },
+  pickerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  pickerTitle: { ...Typography.cardTitle, color: Colors.textPrimary },
+  pickerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' },
+  levelTile: {
+    width: 58,
+    height: 48,
+    borderRadius: Radii.md,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelTileActive: { backgroundColor: '#0EA5E9' },
+  levelTileNum: { ...Typography.badge, color: '#1E293B', fontSize: 13 },
+  levelTileSub: { fontSize: 7.5, fontWeight: '700', color: '#64748B', marginTop: -1 },
 });

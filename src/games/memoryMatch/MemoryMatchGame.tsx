@@ -106,7 +106,7 @@ const FlipCard3D: React.FC<FlipCardProps> = ({ card, size, onPress }) => {
 
 export const MemoryMatchGame: React.FC = () => {
   const router = useRouter();
-  const { gameProgress, recordGameResult } = useBlinzo();
+  const { gameProgress, highScores, recordGameResult } = useBlinzo();
   const unlocked = Math.min(MEMORY_LEVELS.length, gameProgress.memoryMatch.unlockedLevel);
 
   const [levelIdx, setLevelIdx] = useState(() => Math.max(0, unlocked - 1));
@@ -238,6 +238,11 @@ export const MemoryMatchGame: React.FC = () => {
           </View>
           <View style={styles.statPill}>
             <Text style={styles.statText}>Moves: {moves}</Text>
+          </View>
+          <View style={styles.statPill}>
+            <Text style={[styles.statText, { color: '#D97706' }]}>
+              Best: {Math.max(highScores.memoryMatch ?? 0, score)}
+            </Text>
           </View>
         </View>
 
