@@ -555,23 +555,5 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
           <Circle cx={54} cy={54} r={5} fill={Colors.yellow} />
         </Svg>
       );
-
-    case 'skyTrack':
-      return (
-        <Svg width={size} height={size} viewBox="0 0 80 80">
-          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0284C7" />
-          {/* Sun & warm halo */}
-          <Circle cx={56} cy={24} r={12} fill="rgba(254,240,138,0.35)" />
-          <Circle cx={56} cy={24} r={7.5} fill="#FEF08A" />
-          {/* Sky stunt track & ramp */}
-          <Path d="M12 60 L34 44 L68 44 L68 56 L12 66 Z" fill="#1E293B" />
-          <Path d="M16 58 L35 45 L46 45 L24 61 Z" fill="#F97316" />
-          <Line x1={18} y1={60} x2={64} y2={48} stroke="#FACC15" strokeWidth={2.5} strokeDasharray="5 4" />
-          {/* Stylized leaping GT car */}
-          <Path d="M36 33 L44 29 L55 31 L60 36 L34 38 Z" fill="#EF4444" stroke="#FFFFFF" strokeWidth={1.5} />
-          <Circle cx={40} cy={38} r={3.5} fill="#0F172A" stroke="#E2E8F0" strokeWidth={1.2} />
-          <Circle cx={54} cy={37} r={3.5} fill="#0F172A" stroke="#E2E8F0" strokeWidth={1.2} />
-        </Svg>
-      );
   }
 });

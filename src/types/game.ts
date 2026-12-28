@@ -42,8 +42,7 @@ export type GameId =
   | 'trafficJam'
   | 'blockFit'
   | 'boltOut'
-  | 'helixDrop'
-  | 'skyTrack';
+  | 'helixDrop';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 
