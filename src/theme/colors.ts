@@ -67,37 +67,37 @@ export const Gradients = {
 
 export const DarkColors = {
   ...Colors,
-  // Vibrant Royal Cosmos Arcade Theme — luminous deep violet-indigo with crisp pop!
-  background: '#0F0B29',
-  backgroundDeep: '#09061B',
-  backgroundElevated: '#1A1342',
-  surface: '#211852',
-  surfaceLight: '#2E226B',
-  cardLight: '#211852',
-  cardCream: '#2B1F63',
+  // Sleek Obsidian Teal Pro-Gaming Theme (crisp carbon-slate + emerald/cyan accents, zero purple)
+  background: '#0B1114',
+  backgroundDeep: '#070B0D',
+  backgroundElevated: '#101A1F',
+  surface: '#162228',
+  surfaceLight: '#1E2E35',
+  cardLight: '#162228',
+  cardCream: '#1C2B32',
 
-  // High-Contrast Crisp Starlight Ink
-  textPrimary: '#FFFFFF',
-  textSecondary: '#D8CCFF',
-  textMuted: '#A799D9',
-  textDark: '#FFFFFF',
-  textDarkMuted: '#D8CCFF',
+  // Pure Crisp White & Cool Slate Ink
+  textPrimary: '#F8FAFC',
+  textSecondary: '#CBE0E6',
+  textMuted: '#8CA8B3',
+  textDark: '#F8FAFC',
+  textDarkMuted: '#CBE0E6',
 
-  // Electric Luminous Borders & Glass
-  borderSubtle: '#3B2C82',
-  borderBright: '#634BD1',
-  glassSurface: 'rgba(33, 24, 82, 0.90)',
-  glassSurfaceStrong: 'rgba(33, 24, 82, 0.97)',
-  shadowDark: '#050214',
+  // Sharp Frosted Teal-Slate Borders & Glass
+  borderSubtle: '#29424B',
+  borderBright: '#3D6472',
+  glassSurface: 'rgba(22, 34, 40, 0.90)',
+  glassSurfaceStrong: 'rgba(22, 34, 40, 0.97)',
+  shadowDark: '#020507',
 } as const;
 
 export const DarkGradients = {
   ...Gradients,
-  universeBg: ['#0F0B29', '#1D1248', '#0D2247'] as const,
-  heroCard: ['#7C3AED', '#2563EB', '#06B6D4'] as const,
-  goldBadge: ['#FDE047', '#F97316'] as const,
+  universeBg: ['#0B1114', '#0F1A1F', '#12242B'] as const,
+  heroCard: ['#059669', '#0D9488', '#0284C7'] as const,
+  goldBadge: ['#FDE047', '#F59E0B'] as const,
   mintButton: ['#10B981', '#06B6D4'] as const,
-  coralButton: ['#EC4899', '#F97316'] as const,
-  purpleButton: ['#8B5CF6', '#06B6D4'] as const,
-  blueButton: ['#6366F1', '#0EA5E9'] as const,
+  coralButton: ['#F97316', '#EF4444'] as const,
+  purpleButton: ['#0D9488', '#0284C7'] as const,
+  blueButton: ['#0284C7', '#10B981'] as const,
 } as const;

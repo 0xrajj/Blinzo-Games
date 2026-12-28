@@ -316,9 +316,9 @@ export function ZooDokuGame() {
   const { width, height } = useWindowDimensions();
   const { recordGameResult, gameProgress, isDark } = useBlinzo();
   const textMain = isDark ? '#FFFFFF' : '#0F172A';
-  const textSub = isDark ? '#D8CCFF' : '#475569';
-  const surfaceBg = isDark ? 'rgba(33,24,82,0.92)' : 'rgba(255,255,255,0.92)';
-  const surfaceBorder = isDark ? '#4C3B9E' : '#DCE7F5';
+  const textSub = isDark ? '#CBE0E6' : '#475569';
+  const surfaceBg = isDark ? 'rgba(22,34,40,0.92)' : 'rgba(255,255,255,0.92)';
+  const surfaceBorder = isDark ? '#3D6472' : '#DCE7F5';
   const savedLevel = Math.max(1, gameProgress.zooDoku?.unlockedLevel ?? 1);
   const { scheduleTimeout, clearAllTimeouts } = useTimeoutRegistry();
 
@@ -881,7 +881,6 @@ export function ZooDokuGame() {
         onRequestClose={() => setShowPicker(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.pickerCard, { backgroundColor: isDark ? '#211852' : '#FFFFFF' }]}>
             <View style={styles.pickerHeader}>
               <Text style={[styles.pickerTitle, { color: textMain }]}>Choose Level (1–100)</Text>
               <Pressable onPress={() => setShowPicker(false)}>
