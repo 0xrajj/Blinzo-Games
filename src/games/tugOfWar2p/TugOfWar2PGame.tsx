@@ -140,9 +140,13 @@ export const TugOfWar2PGame: React.FC = () => {
       const renderer = new THREE.WebGLRenderer({
         context: gl,
         canvas: canvasStub,
-        antialias: gq !== 'hd',
+        antialias: Platform.OS === 'web' && gq !== 'hd',
       });
-      renderer.setPixelRatio(gq === 'hd' ? 0.75 : gq === 'ultra_hd' ? 1.25 : 1);
+      renderer.setPixelRatio(
+        Platform.OS === 'android'
+          ? gq === 'hd' ? 0.75 : 1.0
+          : gq === 'hd' ? 0.75 : gq === 'ultra_hd' ? 1.15 : 1
+      );
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.setClearColor(0x0284c7, 1);
 

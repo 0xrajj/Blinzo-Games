@@ -194,7 +194,7 @@ export const BlockFitGame: React.FC = () => {
     coinsEarned?: number;
   }>({ visible: false, mode: 'paused' });
 
-  const boardWrapRef = useRef<View | null>(null);
+  const boardWrapRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const boardRectRef = useRef<{ x: number; y: number; size: number }>({ x: 0, y: 0, size: 0 });
   const dragRef = useRef<DragState | null>(null);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

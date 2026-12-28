@@ -571,7 +571,7 @@ export const HelixDropGame: React.FC = () => {
             clientWidth: width,
           } as unknown as HTMLCanvasElement,
           context: gl as unknown as WebGLRenderingContext,
-          antialias: graphicsRef.current !== 'hd',
+          antialias: Platform.OS === 'web' && graphicsRef.current !== 'hd',
         });
         renderer.setSize(width, height);
         renderer.setPixelRatio(1);

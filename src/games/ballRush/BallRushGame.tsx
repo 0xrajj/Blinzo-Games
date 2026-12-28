@@ -307,7 +307,6 @@ export const BallRushGame: React.FC = () => {
     }
   }, [coinsRun, coinPop]);
 
-  const rafRef = useRef<number | null>(null);
   const cleanupGlRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
 
@@ -433,11 +432,15 @@ export const BallRushGame: React.FC = () => {
       const renderer = new THREE.WebGLRenderer({
         context: gl,
         canvas: canvasStub,
-        antialias: gq === 'ultra_hd',
+        antialias: Platform.OS === 'web' && gq === 'ultra_hd',
         powerPreference: 'high-performance',
         precision: 'mediump',
       });
-      renderer.setPixelRatio(gq === 'hd' ? 0.72 : gq === 'ultra_hd' ? 1.1 : 0.92);
+      renderer.setPixelRatio(
+        Platform.OS === 'android'
+          ? gq === 'hd' ? 0.72 : 1.0
+          : gq === 'hd' ? 0.72 : gq === 'ultra_hd' ? 1.1 : 0.92
+      );
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.setClearColor(0x0b1220, 1);
       // Balanced ACES Filmic Tone Mapping for rich specular highlights & deep shadows

@@ -428,11 +428,15 @@ export function SkyTrackGame() {
       const renderer = new THREE.WebGLRenderer({
         context: gl as unknown as WebGLRenderingContext,
         canvas: canvasStub,
-        antialias: gq === 'ultra_hd',
+        antialias: Platform.OS === 'web' && gq === 'ultra_hd',
         powerPreference: 'high-performance',
         precision: 'mediump',
       });
-      renderer.setPixelRatio(gq === 'hd' ? 0.78 : gq === 'ultra_hd' ? 1.15 : 0.96);
+      renderer.setPixelRatio(
+        Platform.OS === 'android'
+          ? gq === 'hd' ? 0.78 : 1.0
+          : gq === 'hd' ? 0.78 : gq === 'ultra_hd' ? 1.1 : 0.96
+      );
       renderer.setSize(gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderer.setClearColor(0x6ec5ff, 1);
       renderer.toneMapping = THREE.ACESFilmicToneMapping;

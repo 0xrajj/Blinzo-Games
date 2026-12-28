@@ -146,9 +146,9 @@ function buildFlowLevel(level: number): FlowLevel {
         if (cands.length === 0) break;
 
         // Strongly bias turns so pipes weave around each other instead of straight lines
-        const turning = prevDir ? cands.filter((c) => c.d.r !== prevDir!.r || c.d.c !== prevDir!.c) : [];
-        const pool = turning.length > 0 && rand() < 0.72 ? turning : cands;
-        const pick = pool[Math.floor(rand() * pool.length)];
+        const turning: typeof cands = prevDir ? cands.filter((c) => c.d.r !== prevDir!.r || c.d.c !== prevDir!.c) : [];
+        const pool: typeof cands = turning.length > 0 && rand() < 0.72 ? turning : cands;
+        const pick: (typeof cands)[number] = pool[Math.floor(rand() * pool.length)];
 
         if (prevDir && (pick.d.r !== prevDir.r || pick.d.c !== prevDir.c)) turns++;
         prevDir = pick.d;
@@ -226,7 +226,7 @@ export const FlowConnectGame: React.FC = () => {
   const activePairRef = useRef<number | null>(null);
   const pathsRef = useRef<Record<number, CellPt[]>>(paths);
   pathsRef.current = paths;
-  const boardViewRef = useRef<View | null>(null);
+  const boardViewRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const boardOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 

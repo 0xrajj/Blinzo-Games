@@ -170,7 +170,7 @@ export const OneLineGame: React.FC = () => {
   const usedRef = useRef<Set<string>>(usedEdges);
   usedRef.current = usedEdges;
   const boardOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const boardViewRef = useRef<View | null>(null);
+  const boardViewRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const nodeMap = useMemo(() => {
     const m = new Map<number, NodePt>();
     for (const n of levelData.nodes) m.set(n.id, n);
