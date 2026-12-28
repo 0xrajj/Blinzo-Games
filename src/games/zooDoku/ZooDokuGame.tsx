@@ -580,11 +580,9 @@ export function ZooDokuGame() {
     [board, busy, flashBanner, overlay.visible, resolveCascades, score]
   );
 
-  const beginBoardDrag = useCallback(
-    (localX: number, localY: number, pageX: number, pageY: number) => {
+  const beginCellDrag = useCallback(
+    (row: number, col: number, pageX: number, pageY: number) => {
       if (busy || overlay.visible) return;
-      const col = Math.max(0, Math.min(GRID - 1, Math.floor(localX / Math.max(1, cellPx))));
-      const row = Math.max(0, Math.min(GRID - 1, Math.floor(localY / Math.max(1, cellPx))));
       swipeRef.current = {
         active: true,
         startX: pageX,
@@ -596,7 +594,7 @@ export function ZooDokuGame() {
       };
       setDragVisual(null);
     },
-    [busy, cellPx, overlay.visible]
+    [busy, overlay.visible]
   );
 
   const moveBoardDrag = useCallback(
@@ -654,39 +652,19 @@ export function ZooDokuGame() {
     setDragVisual(null);
   }, [busy, overlay.visible, performSwap, selectedCell]);
 
-  const onTouchStart = useCallback(
-    (e: GestureResponderEvent) => {
-      // Use board-relative page coordinates so child PetTiles never misreport the touched row/col!
-      const lx = e.nativeEvent.pageX - boardRectRef.current.x;
-      const ly = e.nativeEvent.pageY - boardRectRef.current.y;
-      beginBoardDrag(lx, ly, e.nativeEvent.pageX, e.nativeEvent.pageY);
-    },
-    [beginBoardDrag]
-  );
-
-  const onTouchMove = useCallback(
+  const onMoveEvent = useCallback(
     (e: GestureResponderEvent) => {
       moveBoardDrag(e.nativeEvent.pageX, e.nativeEvent.pageY);
     },
     [moveBoardDrag]
   );
 
-  const onTouchEnd = endBoardDrag;
+  const onEndEvent = endBoardDrag;
 
-  // Web mouse/trackpad drag handlers so laptop cursors can swipe rows & columns seamlessly!
-  const webPointerHandlers =
+  // Web mouse/trackpad move & release handlers (cell start fires on each hit cell!)
+  const webBoardMoveHandlers =
     Platform.OS === 'web'
       ? {
-          onPointerDown: (e: {
-            currentTarget: { getBoundingClientRect: () => DOMRect };
-            clientX: number;
-            clientY: number;
-            preventDefault?: () => void;
-          }) => {
-            e.preventDefault?.();
-            const rect = e.currentTarget.getBoundingClientRect();
-            beginBoardDrag(e.clientX - rect.left, e.clientY - rect.top, e.clientX, e.clientY);
-          },
           onPointerMove: (e: { clientX: number; clientY: number }) => {
             moveBoardDrag(e.clientX, e.clientY);
           },
@@ -772,14 +750,7 @@ export function ZooDokuGame() {
           <View
             ref={boardFrameRef}
             onLayout={refreshBoardRect}
-            onStartShouldSetResponder={() => true}
-            onMoveShouldSetResponder={() => true}
-            onResponderTerminationRequest={() => false}
-            onResponderGrant={onTouchStart}
-            onResponderMove={onTouchMove}
-            onResponderRelease={onTouchEnd}
-            onResponderTerminate={onTouchEnd}
-            {...(webPointerHandlers as Record<string, unknown>)}
+            {...(webBoardMoveHandlers as Record<string, unknown>)}
             style={[
               styles.boardFrame,
               Shadows.floating,
@@ -834,6 +805,48 @@ export function ZooDokuGame() {
                 })}
               </View>
             ))}
+            {/* Exact per-cell invisible hit overlay — immune to status-bar or border offset bugs! */}
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: exactBoardPx,
+                height: exactBoardPx,
+              }}
+            >
+              {Array.from({ length: GRID }, (_, hr) => (
+                <View key={hr} style={styles.row}>
+                  {Array.from({ length: GRID }, (_, hc) => (
+                    <View
+                      key={hc}
+                      style={{ width: cellPx, height: cellPx }}
+                      onStartShouldSetResponder={() => true}
+                      onMoveShouldSetResponder={() => true}
+                      onResponderTerminationRequest={() => false}
+                      onResponderGrant={(e) => {
+                        beginCellDrag(hr, hc, e.nativeEvent.pageX, e.nativeEvent.pageY);
+                      }}
+                      onResponderMove={onMoveEvent}
+                      onResponderRelease={onEndEvent}
+                      onResponderTerminate={onEndEvent}
+                      {...(Platform.OS === 'web'
+                        ? ({
+                            onPointerDown: (e: {
+                              clientX: number;
+                              clientY: number;
+                              preventDefault?: () => void;
+                            }) => {
+                              e.preventDefault?.();
+                              beginCellDrag(hr, hc, e.clientX, e.clientY);
+                            },
+                          } as Record<string, unknown>)
+                        : {})}
+                    />
+                  ))}
+                </View>
+              ))}
+            </View>
             {/* Expanding shimmering bubble-burst ring particles */}
             {bubbles.map((b) => (
               <BubblePopFx key={b.id} x={b.x} y={b.y} color={b.color} />
