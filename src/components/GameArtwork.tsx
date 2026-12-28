@@ -555,5 +555,37 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
           <Circle cx={54} cy={54} r={5} fill={Colors.yellow} />
         </Svg>
       );
+
+    case 'zooDoku':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#FFFFFF" stroke="#1E3A8A" strokeWidth={3} />
+          {/* 2x2 mini animal grid */}
+          <Rect x={11} y={11} width={28} height={28} rx={7} fill="#FFF7ED" />
+          <Rect x={41} y={11} width={28} height={28} rx={7} fill="#ECFDF5" />
+          <Rect x={11} y={41} width={28} height={28} rx={7} fill="#FDF2F8" />
+          <Rect x={41} y={41} width={28} height={28} rx={7} fill="#FEF3C7" />
+          <Line x1={40} y1={10} x2={40} y2={70} stroke="#1E3A8A" strokeWidth={2.5} />
+          <Line x1={10} y1={40} x2={70} y2={40} stroke="#1E3A8A" strokeWidth={2.5} />
+          {/* Cute Cat (top-left) */}
+          <Circle cx={25} cy={26} r={9} fill="#FDBA74" />
+          <Circle cx={22} cy={25} r={1.6} fill="#0F172A" />
+          <Circle cx={28} cy={25} r={1.6} fill="#0F172A" />
+          {/* Cute Frog (top-right) */}
+          <Circle cx={51} cy={19} r={3.5} fill="#22C55E" />
+          <Circle cx={59} cy={19} r={3.5} fill="#22C55E" />
+          <Circle cx={55} cy={27} r={8.5} fill="#4ADE80" />
+          <Circle cx={52} cy={26} r={1.5} fill="#0F172A" />
+          <Circle cx={58} cy={26} r={1.5} fill="#0F172A" />
+          {/* Cute Bunny (bottom-left) */}
+          <Circle cx={25} cy={56} r={8.5} fill="#FBCFE8" />
+          <Circle cx={22} cy={55} r={1.5} fill="#0F172A" />
+          <Circle cx={28} cy={55} r={1.5} fill="#0F172A" />
+          {/* Cute Dog (bottom-right) */}
+          <Circle cx={55} cy={55} r={8.5} fill="#F59E0B" />
+          <Circle cx={52} cy={54} r={1.5} fill="#0F172A" />
+          <Circle cx={58} cy={54} r={1.5} fill="#0F172A" />
+        </Svg>
+      );
   }
 });

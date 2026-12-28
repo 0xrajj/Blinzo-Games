@@ -8,6 +8,23 @@ import { Colors } from '@/theme';
  */
 export const GAMES_REGISTRY: GameDefinition[] = [
   {
+    id: 'zooDoku',
+    title: 'Zoo Slide',
+    tagline: 'Swipe Rows & Match Cute Pets!',
+    description:
+      'Swipe entire rows or columns of cute blinking animals to match 3+ and spark huge chain combos across 100 addictive levels!',
+    category: 'Puzzle',
+    difficulty: 'Easy',
+    primaryColor: '#10B981',
+    secondaryColor: '#F59E0B',
+    gradientColors: ['#10B981', '#0EA5E9'],
+    accentColor: '#FEF08A',
+    isFeatured: true,
+    isPopular: true,
+    isKids: true,
+    route: '/game/zooDoku',
+  },
+  {
     id: 'arrowEscape',
     title: 'Arrow Escape',
     tagline: 'Slide & Clear the Board!',
