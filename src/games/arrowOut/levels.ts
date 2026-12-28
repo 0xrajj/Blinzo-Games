@@ -39,7 +39,7 @@ export interface ArrowOutLevel {
   arrows: ArrowEntity[];
 }
 
-export const TOTAL_ARROW_OUT_LEVELS = 100;
+export const TOTAL_ARROW_OUT_LEVELS = 200;
 
 export const DIR_DELTA: Record<ArrowDir, GridPoint> = {
   U: { r: -1, c: 0 },
@@ -167,13 +167,17 @@ function getLevelConfig(level: number): {
   targetFillRatio: number;
 } {
   const clamped = Math.max(1, Math.min(TOTAL_ARROW_OUT_LEVELS, level));
-  // Dense grids right from Level 1 (16x16 = 256 cells -> 45-65+ arrows) up to 20x20 at Level 100
+  // Smoothly scale grid size & winding complexity across all 200 levels
   let size = 16;
   if (clamped <= 15) size = 16;
   else if (clamped <= 35) size = 17;
   else if (clamped <= 60) size = 18;
   else if (clamped <= 82) size = 19;
-  else size = 20;
+  else if (clamped <= 100) size = 20;
+  else if (clamped <= 125) size = 21;
+  else if (clamped <= 150) size = 22;
+  else if (clamped <= 175) size = 23;
+  else size = 24;
 
   // Cycle through all 16 shapes so consecutive levels look distinct
   const shape =
@@ -185,9 +189,9 @@ function getLevelConfig(level: number): {
           ? 'Heart'
           : SHAPE_SEQUENCE[(clamped - 1) % SHAPE_SEQUENCE.length];
 
-  const minLen = 2;
-  const maxLen = Math.min(10, 4 + Math.floor(clamped / 16));
-  const targetFillRatio = 0.96;
+  const minLen = clamped > 140 ? 3 : 2;
+  const maxLen = Math.min(14, 4 + Math.floor(clamped / 16));
+  const targetFillRatio = clamped <= 100 ? 0.96 : clamped <= 150 ? 0.97 : 0.98;
 
   return { rows: size, cols: size, shape, minLen, maxLen, targetFillRatio };
 }

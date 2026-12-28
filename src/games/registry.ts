@@ -43,9 +43,9 @@ export const GAMES_REGISTRY: GameDefinition[] = [
   {
     id: 'arrowOut',
     title: 'Arrow Out',
-    tagline: '100 Shaped Arrow Mazes!',
+    tagline: '200 Shaped Arrow Mazes!',
     description:
-      'Slide tangled arrows out of 100 unique shapes without bumping another arrow. 3 hearts per level!',
+      'Slide tangled arrows out of 200 unique shapes without bumping another arrow. 3 hearts per level!',
     category: 'Puzzle',
     difficulty: 'Medium',
     primaryColor: '#1E293B',

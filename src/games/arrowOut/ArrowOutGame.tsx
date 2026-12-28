@@ -691,7 +691,7 @@ export const ArrowOutGame: React.FC = () => {
                     : `Level ${levelNum} Clear!`,
               subtitle:
                 levelNum >= TOTAL_ARROW_OUT_LEVELS
-                  ? 'Amazing! You cleared all 100 Arrow Out levels!'
+                  ? 'Amazing! You cleared all 200 Arrow Out levels!'
                   : `Cleared the ${levelData.shape} maze with ${heartsLeft} ${heartsLeft === 1 ? 'heart' : 'hearts'} left!`,
               score,
               coinsEarned,
@@ -1092,12 +1092,17 @@ export const ArrowOutGame: React.FC = () => {
           </Text>
         </View>
 
-        {/* 1–100 Level Selector Modal */}
+        {/* 1–200 Level Selector Modal */}
         <Modal visible={showPicker} transparent animationType="fade" onRequestClose={() => setShowPicker(false)}>
           <Pressable style={styles.modalBackdrop} onPress={() => setShowPicker(false)}>
             <Pressable style={[styles.pickerCard, Shadows.floating]} onPress={(e) => e.stopPropagation()}>
               <View style={styles.pickerHeader}>
-                <Text style={styles.pickerTitle}>Select Level (1–100)</Text>
+                <View>
+                  <Text style={styles.pickerTitle}>Select Level (1–200)</Text>
+                  <Text style={{ fontSize: 11, color: '#64748B', fontWeight: '600', marginTop: 1 }}>
+                    Unlocked: {Math.min(TOTAL_ARROW_OUT_LEVELS, unlockedLevel)} / {TOTAL_ARROW_OUT_LEVELS}
+                  </Text>
+                </View>
                 <Pressable onPress={() => setShowPicker(false)} hitSlop={8}>
                   <Ionicons name="close" size={22} color="#334155" />
                 </Pressable>
@@ -1122,7 +1127,12 @@ export const ArrowOutGame: React.FC = () => {
                       ]}
                     >
                       {locked ? (
-                        <Ionicons name="lock-closed" size={14} color="#94A3B8" />
+                        <View style={styles.levelTileInner}>
+                          <Ionicons name="lock-closed" size={11} color="#94A3B8" />
+                          <Text style={{ fontSize: 9, color: '#94A3B8', fontWeight: '700' }}>
+                            {num}
+                          </Text>
+                        </View>
                       ) : (
                         <View style={styles.levelTileInner}>
                           <Text style={[styles.levelTileNum, active && styles.levelTileNumActive]}>
