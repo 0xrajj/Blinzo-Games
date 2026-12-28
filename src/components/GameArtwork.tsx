@@ -587,5 +587,20 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
           <Circle cx={58} cy={54} r={1.5} fill="#0F172A" />
         </Svg>
       );
+
+    case 'helixDrop':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          {/* Central tower pole */}
+          <Rect x={35} y={14} width={10} height={54} rx={4} fill="#CBD5E1" />
+          {/* Layered helix ring platforms */}
+          <Rect x={16} y={48} width={48} height={9} rx={4.5} fill="#38BDF8" />
+          <Rect x={16} y={34} width={34} height={9} rx={4.5} fill="#F97316" />
+          <Rect x={30} y={20} width={34} height={9} rx={4.5} fill="#10B981" />
+          {/* Bouncing ball */}
+          <Circle cx={55} cy={30} r={6.5} fill="#FACC15" stroke="#FFFFFF" strokeWidth={1.6} />
+        </Svg>
+      );
   }
 });
