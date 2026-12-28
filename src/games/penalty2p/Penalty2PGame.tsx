@@ -16,6 +16,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Spacing, Typography } from '@/theme';
 import {
@@ -101,6 +102,12 @@ export const Penalty2PGame: React.FC = () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
   }, []);
+
+  useAppStatePause(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
+  }, !overlay.visible);
 
   const resetMatch = (showIntro = false) => {
     if (timerRef.current) clearTimeout(timerRef.current);

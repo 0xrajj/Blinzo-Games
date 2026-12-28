@@ -23,6 +23,7 @@ import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import {
@@ -115,17 +116,18 @@ export const TwoHandsChallengeGame: React.FC = () => {
     );
   }, [dangerOpacity, shakeX]);
 
+  const { scheduleTimeout } = useTimeoutRegistry();
   const addEffect = useCallback(
     (lane: 'left' | 'right', x: number, y: number, text: string, color: string) => {
       const id = Date.now() + Math.random();
       setBursts((prev) => [...prev.slice(-5), { id, lane, x, y, color }]);
       setPopups((prev) => [...prev.slice(-5), { id: id + 0.1, lane, x, y, text, color }]);
-      setTimeout(() => {
+      scheduleTimeout(() => {
         setBursts((prev) => prev.filter((b) => b.id !== id));
         setPopups((prev) => prev.filter((p) => p.id !== id + 0.1));
       }, 660);
     },
-    []
+    [scheduleTimeout]
   );
 
   const stopLoop = useCallback(() => {
@@ -306,7 +308,7 @@ export const TwoHandsChallengeGame: React.FC = () => {
             setScore(s.score);
             if (s.combo > 0 && s.combo % 10 === 0) {
               setShowConfetti(true);
-              setTimeout(() => setShowConfetti(false), 1200);
+              scheduleTimeout(() => setShowConfetti(false), 1200);
             }
             AudioService.playEffect('coin');
             addEffect(

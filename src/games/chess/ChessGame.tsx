@@ -16,6 +16,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { ChessPiece3D } from './ChessPiece3D';
@@ -145,6 +146,13 @@ export const ChessGame: React.FC = () => {
   }, [stopMoveAnim]);
 
   const status: GameStatus = useMemo(() => getGameStatus(state), [state]);
+
+  useAppStatePause(() => {
+    if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    stopMoveAnim();
+    setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
+  }, !overlay.visible && status.state === 'playing');
 
   const legalMoves = useMemo(() => {
     if (!selected || status.state !== 'playing' || movingAnim) return [];

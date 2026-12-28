@@ -24,6 +24,7 @@ import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import {
@@ -251,19 +252,20 @@ export const PerfectStackGame: React.FC = () => {
     [mode, overlay.mode, overlay.visible, resetGame]
   );
 
+  const { scheduleTimeout } = useTimeoutRegistry();
   const addPopup = useCallback((popup: FloatingPopup) => {
     setPopups((prev) => [...prev.slice(-4), popup]);
-    setTimeout(() => {
+    scheduleTimeout(() => {
       setPopups((prev) => prev.filter((p) => p.id !== popup.id));
     }, 800);
-  }, []);
+  }, [scheduleTimeout]);
 
   const addShockwave = useCallback((wave: ShockwaveEffect) => {
     setShockwaves((prev) => [...prev.slice(-3), wave]);
-    setTimeout(() => {
+    scheduleTimeout(() => {
       setShockwaves((prev) => prev.filter((w) => w.id !== wave.id));
     }, 400);
-  }, []);
+  }, [scheduleTimeout]);
 
   const handleActivateFocus = useCallback(() => {
     if (overlay.visible || !stateRef.current.playing) return;

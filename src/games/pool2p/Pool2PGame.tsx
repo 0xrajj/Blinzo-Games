@@ -22,6 +22,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Typography } from '@/theme';
 
@@ -312,6 +313,12 @@ export const Pool2PGame: React.FC = () => {
   }, []);
 
   useEffect(() => () => stopLoop(), [stopLoop]);
+
+  useAppStatePause(() => {
+    stopLoop();
+    simRef.current.playing = false;
+    setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
+  }, !overlay.visible);
 
   const resetTable = useCallback(
     (showIntro = false) => {

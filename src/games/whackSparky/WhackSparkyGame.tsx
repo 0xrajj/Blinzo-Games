@@ -13,6 +13,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -83,6 +84,11 @@ export const WhackSparkyGame: React.FC = () => {
   }, []);
 
   useEffect(() => () => stopTimers(), [stopTimers]);
+
+  useAppStatePause(() => {
+    stopTimers();
+    setOverlay({ visible: true, mode: 'paused' });
+  }, !overlay.visible);
 
   const endGame = useCallback(
     (finalScore: number, won: boolean) => {

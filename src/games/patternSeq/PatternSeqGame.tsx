@@ -13,6 +13,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -96,6 +97,12 @@ export const PatternSeqGame: React.FC = () => {
   }, []);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
+
+  useAppStatePause(() => {
+    clearTimers();
+    setLitPad(null);
+    setOverlay({ visible: true, mode: 'paused' });
+  }, !overlay.visible);
 
   const playSequence = useCallback(
     (seq: number[]) => {

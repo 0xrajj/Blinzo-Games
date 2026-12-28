@@ -29,6 +29,7 @@ import Animated, {
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import {
@@ -300,6 +301,15 @@ export const UnoClassicGame: React.FC = () => {
       { scale: flyScale.value },
     ],
   }));
+
+  useAppStatePause(() => {
+    try {
+      void Speech.stop();
+    } catch {
+      // Non-fatal
+    }
+    setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
+  }, !overlay.visible && game.winnerIdx === null);
 
   // Match timer
   useEffect(() => {

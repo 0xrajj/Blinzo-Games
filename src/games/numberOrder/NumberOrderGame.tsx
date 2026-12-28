@@ -14,6 +14,8 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -104,6 +106,7 @@ export const NumberOrderGame: React.FC = () => {
   }>({ visible: true, mode: 'intro' });
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { scheduleTimeout, clearAllTimeouts } = useTimeoutRegistry();
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -121,8 +124,15 @@ export const NumberOrderGame: React.FC = () => {
     }, 1000);
   }, [stopTimer]);
 
+  useAppStatePause(() => {
+    stopTimer();
+    clearAllTimeouts();
+    setOverlay({ visible: true, mode: 'paused' });
+  }, !overlay.visible);
+
   const resetGame = (showIntro = false) => {
     stopTimer();
+    clearAllTimeouts();
     setNumbers(createShuffledNumbers());
     setNextExpected(1);
     setElapsedSec(0);
@@ -155,7 +165,7 @@ export const NumberOrderGame: React.FC = () => {
           coinsEarned: 35,
           won: true,
         });
-        setTimeout(() => {
+        scheduleTimeout(() => {
           setOverlay({ visible: true, mode: 'victory', coinsEarned: 35 });
         }, 350);
       } else {

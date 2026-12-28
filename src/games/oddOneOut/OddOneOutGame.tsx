@@ -13,6 +13,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -100,6 +101,11 @@ export const OddOneOutGame: React.FC = () => {
       });
     }
   }, [overlay.visible, recordGameResult, round, score, stopTimer, timeLeft]);
+
+  useAppStatePause(() => {
+    stopTimer();
+    setOverlay({ visible: true, mode: 'paused' });
+  }, !overlay.visible);
 
   const resetGame = (showIntro = false) => {
     stopTimer();

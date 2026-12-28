@@ -9,6 +9,7 @@ import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -87,6 +88,7 @@ export const PulseLockGame: React.FC = () => {
     coinsEarned?: number;
   }>({ visible: true, mode: 'intro' });
 
+  const { scheduleTimeout } = useTimeoutRegistry();
   const simRef = useRef({
     playing: false,
     needleDeg: 0,
@@ -159,7 +161,7 @@ export const PulseLockGame: React.FC = () => {
       setScore(s.score);
       setStreak(s.streak);
       setFlash('hit');
-      setTimeout(() => setFlash('none'), 160);
+      scheduleTimeout(() => setFlash('none'), 160);
       AudioService.playEffect(s.streak % 5 === 0 ? 'success' : 'pop');
       if (s.streak === 15) setShowConfetti(true);
     } else {
@@ -168,7 +170,7 @@ export const PulseLockGame: React.FC = () => {
       setLives(s.lives);
       setStreak(0);
       setFlash('miss');
-      setTimeout(() => setFlash('none'), 220);
+      scheduleTimeout(() => setFlash('none'), 220);
 
       if (s.lives <= 0) {
         s.playing = false;

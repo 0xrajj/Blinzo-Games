@@ -16,6 +16,7 @@ import Svg, { Circle, Line } from 'react-native-svg';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -171,6 +172,7 @@ export const OneLineGame: React.FC = () => {
   usedRef.current = usedEdges;
   const boardOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const boardViewRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const { scheduleTimeout } = useTimeoutRegistry();
   const nodeMap = useMemo(() => {
     const m = new Map<number, NodePt>();
     for (const n of levelData.nodes) m.set(n.id, n);
@@ -272,7 +274,7 @@ export const OneLineGame: React.FC = () => {
           levelCompleted: levelNum,
           won: true,
         });
-        setTimeout(() => {
+        scheduleTimeout(() => {
           setOverlay({
             visible: true,
             mode: 'victory',
@@ -284,7 +286,7 @@ export const OneLineGame: React.FC = () => {
         }, 320);
       }
     },
-    [edgeSet, levelData.edges.length, levelData.name, levelData.nodes.length, levelNum, overlay.visible, recordGameResult]
+    [edgeSet, levelData.edges.length, levelData.name, levelData.nodes.length, levelNum, overlay.visible, recordGameResult, scheduleTimeout]
   );
 
   const findNearestNode = useCallback(

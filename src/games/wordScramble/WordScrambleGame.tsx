@@ -15,6 +15,7 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -220,7 +221,7 @@ export const WordScrambleGame: React.FC = () => {
           won: true,
         });
 
-        setTimeout(() => {
+        scheduleTimeout(() => {
           setOverlay({
             visible: true,
             mode: 'victory',
@@ -234,7 +235,7 @@ export const WordScrambleGame: React.FC = () => {
           withTiming(10, { duration: 50 }),
           withSpring(0, { damping: 14, stiffness: 300 })
         );
-        setTimeout(() => {
+        scheduleTimeout(() => {
           setPool((curr) => curr.map((t) => ({ ...t, used: false })));
           setPickedIds([]);
         }, 350);
@@ -242,6 +243,7 @@ export const WordScrambleGame: React.FC = () => {
     }
   };
 
+  const { scheduleTimeout } = useTimeoutRegistry();
   const handleClear = () => {
     AudioService.playEffect('tap');
     setPool((curr) => curr.map((t) => ({ ...t, used: false })));

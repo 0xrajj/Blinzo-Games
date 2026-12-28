@@ -15,6 +15,8 @@ import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
 import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModal';
 import { useBlinzo } from '@/context/BlinzoContext';
+import { useAppStatePause } from '@/hooks/useAppStatePause';
+import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
@@ -120,6 +122,7 @@ export const MathSprintGame: React.FC = () => {
   const cardScale = useSharedValue(1);
   const cardShake = useSharedValue(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { scheduleTimeout, clearAllTimeouts } = useTimeoutRegistry();
 
   const stopTimer = useCallback(() => {
     if (timerRef.current) {
@@ -170,8 +173,15 @@ export const MathSprintGame: React.FC = () => {
     }
   }, [finishGame, overlay.visible, score, solved, timeLeft]);
 
+  useAppStatePause(() => {
+    stopTimer();
+    clearAllTimeouts();
+    setOverlay({ visible: true, mode: 'paused' });
+  }, !overlay.visible);
+
   const resetGame = (showIntro = false) => {
     stopTimer();
+    clearAllTimeouts();
     setQuestion(generateQuestion(0));
     setTimeLeft(TOTAL_SECONDS);
     setScore(0);
@@ -198,7 +208,7 @@ export const MathSprintGame: React.FC = () => {
       if (nextStreak % 3 === 0) {
         setTimeLeft((t) => Math.min(TOTAL_SECONDS, t + 2));
         setShowConfetti(true);
-        setTimeout(() => setShowConfetti(false), 600);
+        scheduleTimeout(() => setShowConfetti(false), 600);
       }
 
       AudioService.playEffect('coin');
