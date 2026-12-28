@@ -553,7 +553,7 @@ export const HelixDropGame: React.FC = () => {
         setLoadingStep('Creating renderer & lighting...');
         const lvl = s.levelNum;
         const lvlTheme = LEVEL_THEMES[(lvl - 1) % LEVEL_THEMES.length];
-        const floors = Math.min(26, 10 + Math.floor((lvl - 1) / 5));
+        const floors = lvl <= 5 ? 10 : 10 + (lvl - 5);
         s.totalFloors = floors;
         setTotalFloors(floors);
 
