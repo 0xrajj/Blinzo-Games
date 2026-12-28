@@ -16,6 +16,7 @@ import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModa
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
+import { disposeThreeResources, safeEndFrame } from '@/utils/webglCleanup';
 import { Radii, Spacing, Typography } from '@/theme';
 import { createSkyTrackTextures, createSunlitSkyDome } from './textures';
 import { buildSportsCar, buildStuntBike, VehicleRig, VehicleType } from './vehicles';
@@ -190,6 +191,8 @@ export function SkyTrackGame() {
   }>({ visible: true, mode: 'intro' });
 
   const rafRef = useRef<number | null>(null);
+  const cleanupGlRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const vehicleTypeRef = useRef<VehicleType>('car');
   const steerInputRef = useRef<{ left: boolean; right: boolean; brake: boolean }>({
@@ -235,6 +238,10 @@ export function SkyTrackGame() {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (cleanupGlRef.current) {
+      cleanupGlRef.current();
+      cleanupGlRef.current = null;
+    }
   }, []);
 
   const flashBanner = useCallback((text: string) => {
@@ -244,7 +251,9 @@ export function SkyTrackGame() {
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopLoop();
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
     };
@@ -487,7 +496,7 @@ export function SkyTrackGame() {
 
       const sunLight = new THREE.DirectionalLight(0xfff4d6, 2.2);
       sunLight.castShadow = true;
-      const shRes = gq === 'hd' ? 512 : gq === 'ultra_hd' ? 2048 : 1024;
+      const shRes = gq === 'hd' ? 512 : 1024;
       sunLight.shadow.mapSize.set(shRes, shRes);
       sunLight.shadow.camera.near = 10;
       sunLight.shadow.camera.far = 170;
@@ -969,8 +978,17 @@ export function SkyTrackGame() {
 
       let lastTime = performance.now();
       let elapsed = 0;
+      let contextAlive = true;
+
+      cleanupGlRef.current = () => {
+        contextAlive = false;
+        envRT.dispose();
+        textures.dispose();
+        disposeThreeResources(scene, renderer, gl as unknown as WebGLRenderingContext);
+      };
 
       const tick = (now: number) => {
+        if (!contextAlive || !mountedRef.current) return;
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
         elapsed += dt;
@@ -1363,9 +1381,19 @@ export function SkyTrackGame() {
           p.mesh.scale.set(sc, sc, sc);
         }
 
-        renderer.render(scene, camera);
-        gl.endFrameEXP();
-        rafRef.current = requestAnimationFrame(tick);
+        try {
+          renderer.render(scene, camera);
+        } catch {
+          contextAlive = false;
+          return;
+        }
+        if (!safeEndFrame(gl)) {
+          contextAlive = false;
+          return;
+        }
+        if (contextAlive && mountedRef.current) {
+          rafRef.current = requestAnimationFrame(tick);
+        }
       };
 
       rafRef.current = requestAnimationFrame(tick);

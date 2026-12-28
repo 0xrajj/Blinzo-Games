@@ -19,6 +19,7 @@ import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModa
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
+import { disposeThreeResources, safeEndFrame } from '@/utils/webglCleanup';
 import { Radii, Spacing, Typography } from '@/theme';
 
 const TOTAL_LEVELS = 100;
@@ -451,6 +452,7 @@ export const HelixDropGame: React.FC = () => {
     mounted: true,
   });
   const rafRef = useRef<number | null>(null);
+  const cleanupGlRef = useRef<(() => void) | null>(null);
   const graphicsRef = useRef(settings.graphicsQuality);
   graphicsRef.current = settings.graphicsQuality;
 
@@ -458,6 +460,10 @@ export const HelixDropGame: React.FC = () => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
+    }
+    if (cleanupGlRef.current) {
+      cleanupGlRef.current();
+      cleanupGlRef.current = null;
     }
   }, []);
 
@@ -871,15 +877,21 @@ export const HelixDropGame: React.FC = () => {
         };
 
         // Render first frame immediately & verify loading completed!
+        let contextAlive = true;
+        cleanupGlRef.current = () => {
+          contextAlive = false;
+          disposeThreeResources(scene, renderer, gl as unknown as WebGLRenderingContext);
+        };
+
         renderer.render(scene, camera);
-        gl.endFrameEXP();
+        safeEndFrame(gl);
         if (s.mounted) {
           setLoadingStep('Ready!');
           setIsSceneReady(true);
         }
 
         const renderLoop = (now: number) => {
-          if (!s.mounted) return;
+          if (!s.mounted || !contextAlive) return;
           const dt =
             s.lastFrame === 0 ? 0.016 : Math.min(0.038, Math.max(0.004, (now - s.lastFrame) / 1000));
           s.lastFrame = now;
@@ -1077,7 +1089,7 @@ export const HelixDropGame: React.FC = () => {
           }
 
           renderer.render(scene, camera);
-          gl.endFrameEXP();
+          if (!safeEndFrame(gl)) return;
           rafRef.current = requestAnimationFrame(renderLoop);
         };
 
@@ -1228,7 +1240,11 @@ export const HelixDropGame: React.FC = () => {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(11, 18, 32, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',

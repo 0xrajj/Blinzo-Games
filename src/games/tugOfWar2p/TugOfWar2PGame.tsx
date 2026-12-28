@@ -11,6 +11,7 @@ import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModa
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
+import { disposeThreeResources, safeEndFrame } from '@/utils/webglCleanup';
 import { Colors, Radii, Spacing, Typography } from '@/theme';
 
 const WIN_LIMIT = 3.2;
@@ -46,15 +47,27 @@ export const TugOfWar2PGame: React.FC = () => {
   });
 
   const rafRef = useRef<number | null>(null);
+  const cleanupGlRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (cleanupGlRef.current) {
+      cleanupGlRef.current();
+      cleanupGlRef.current = null;
+    }
   }, []);
 
-  useEffect(() => () => stopLoop(), [stopLoop]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopLoop();
+    };
+  }, [stopLoop]);
 
   const handleBackgroundPause = useCallback(() => {
     if (simRef.current.playing) {
@@ -289,7 +302,14 @@ export const TugOfWar2PGame: React.FC = () => {
 
       scene.add(ropeGroup);
 
+      let contextAlive = true;
+      cleanupGlRef.current = () => {
+        contextAlive = false;
+        disposeThreeResources(scene, renderer, gl as unknown as WebGLRenderingContext);
+      };
+
       const animate = () => {
+        if (!contextAlive || !mountedRef.current) return;
         const s = simRef.current;
         if (s.playing) {
           const botChance =
@@ -346,7 +366,7 @@ export const TugOfWar2PGame: React.FC = () => {
         camera.lookAt(0, 0.7, s.ropeZ * 0.5);
 
         renderer.render(scene, camera);
-        gl.endFrameEXP();
+        if (!safeEndFrame(gl)) return;
 
         rafRef.current = requestAnimationFrame(animate);
       };

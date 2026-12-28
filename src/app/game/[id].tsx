@@ -1,5 +1,6 @@
 import React from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { GameErrorBoundary } from '@/components/GameErrorBoundary';
 import { ArrowEscapeGame } from '@/games/arrowEscape/ArrowEscapeGame';
 import { ArrowOutGame } from '@/games/arrowOut/ArrowOutGame';
 import { BlockFitGame } from '@/games/blockFit/BlockFitGame';
@@ -50,10 +51,12 @@ import { GameId } from '@/types';
 
 export default function GameLaunchRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const validId: GameId =
     id && id in GAMES_BY_ID ? (id as GameId) : 'arrowEscape';
 
-  switch (validId) {
+  const renderGame = () => {
+    switch (validId) {
     case 'arrowEscape':
       return <ArrowEscapeGame />;
     case 'arrowOut':
@@ -144,5 +147,16 @@ export default function GameLaunchRoute() {
       return <UnoClassicGame />;
     case 'snakeArena':
       return <SnakeArenaGame />;
-  }
+    }
+  };
+
+  return (
+    <GameErrorBoundary
+      resetKey={validId}
+      onExit={() => router.back()}
+      title="Game Paused Safely"
+    >
+      {renderGame()}
+    </GameErrorBoundary>
+  );
 }

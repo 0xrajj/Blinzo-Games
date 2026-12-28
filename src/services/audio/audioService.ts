@@ -143,6 +143,20 @@ class AudioServiceImpl {
     }
   }
 
+  public releaseAll(): void {
+    for (const key of Object.keys(this.nativePlayers) as SoundEffectType[]) {
+      const p = this.nativePlayers[key];
+      if (p) {
+        try {
+          p.remove?.();
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+    this.nativePlayers = {};
+  }
+
   private playNativeClip(effect: SoundEffectType): void {
     try {
       let player = this.nativePlayers[effect];
@@ -150,10 +164,30 @@ class AudioServiceImpl {
         player = createAudioPlayer(SFX_ASSETS[effect]);
         this.nativePlayers[effect] = player;
       }
-      player.seekTo(0);
-      player.play();
+      const seekRes = player.seekTo(0);
+      if (seekRes && typeof (seekRes as Promise<void>).then === 'function') {
+        (seekRes as Promise<void>)
+          .then(() => {
+            try {
+              player?.play();
+            } catch {
+              // Non-fatal
+            }
+          })
+          .catch(() => {
+            // Re-create player if ExoPlayer/Media3 dropped it
+            try {
+              player?.remove?.();
+            } catch {
+              // Ignore
+            }
+            delete this.nativePlayers[effect];
+          });
+      } else {
+        player.play();
+      }
     } catch {
-      // Non-fatal if native audio is unavailable
+      delete this.nativePlayers[effect];
     }
   }
 

@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BlinzoSplash, InAppUpdatePrompt, OfflineGate } from '@/components';
 import { GameLaunchModal } from '@/components/GameLaunchModal';
+import { GameErrorBoundary } from '@/components/GameErrorBoundary';
 import { BlinzoProvider, useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
 import { Colors, DarkColors } from '@/theme';
@@ -64,7 +65,9 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <BlinzoProvider>
-          <AppNavigatorWithSplash />
+          <GameErrorBoundary title="Blinzo Recovered">
+            <AppNavigatorWithSplash />
+          </GameErrorBoundary>
         </BlinzoProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

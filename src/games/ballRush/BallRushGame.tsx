@@ -25,6 +25,7 @@ import { GameOverlayModal, OverlayMode } from '@/components/game/GameOverlayModa
 import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { AudioService } from '@/services/audio/audioService';
+import { disposeThreeResources, safeEndFrame } from '@/utils/webglCleanup';
 import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
 const BALL_R = 0.45;
@@ -306,14 +307,28 @@ export const BallRushGame: React.FC = () => {
     }
   }, [coinsRun, coinPop]);
 
+  const rafRef = useRef<number | null>(null);
+  const cleanupGlRef = useRef<(() => void) | null>(null);
+  const mountedRef = useRef(true);
+
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (cleanupGlRef.current) {
+      cleanupGlRef.current();
+      cleanupGlRef.current = null;
+    }
   }, []);
 
-  useEffect(() => () => stopLoop(), [stopLoop]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      stopLoop();
+    };
+  }, [stopLoop]);
 
   const handleBackgroundPause = useCallback(() => {
     if (simRef.current.playing) {
@@ -1192,9 +1207,16 @@ export const BallRushGame: React.FC = () => {
 
       let lastFrameNow = 0;
       let elapsed = 0;
+      let contextAlive = true;
       const allObsPools = [obsLowPool, obsHighPool];
 
+      cleanupGlRef.current = () => {
+        contextAlive = false;
+        disposeThreeResources(scene, renderer, gl as unknown as WebGLRenderingContext);
+      };
+
       const animate = (now: number) => {
+        if (!contextAlive || !mountedRef.current) return;
         const dt =
           lastFrameNow === 0
             ? 1
@@ -1431,7 +1453,7 @@ export const BallRushGame: React.FC = () => {
         camera.lookAt(s.x * 0.3, 0.55, s.z - 9);
 
         renderer.render(scene, camera);
-        gl.endFrameEXP();
+        if (!safeEndFrame(gl)) return;
 
         rafRef.current = requestAnimationFrame(animate);
       };
