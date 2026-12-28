@@ -96,25 +96,11 @@ function findMatches(board: Board): MatchGroup[] {
   return groups;
 }
 
-function shiftRowCopy(board: Board, row: number, dir: -1 | 1): Board {
+function swapCellsCopy(board: Board, r1: number, c1: number, r2: number, c2: number): Board {
   const next = board.map((r) => [...r]);
-  const line = next[row];
-  if (dir === 1) line.unshift(line.pop() as number);
-  else line.push(line.shift() as number);
-  return next;
-}
-
-function shiftColCopy(board: Board, col: number, dir: -1 | 1): Board {
-  const next = board.map((r) => [...r]);
-  if (dir === 1) {
-    const last = next[GRID - 1][col];
-    for (let r = GRID - 1; r > 0; r--) next[r][col] = next[r - 1][col];
-    next[0][col] = last;
-  } else {
-    const first = next[0][col];
-    for (let r = 0; r < GRID - 1; r++) next[r][col] = next[r + 1][col];
-    next[GRID - 1][col] = first;
-  }
+  const tmp = next[r1][c1];
+  next[r1][c1] = next[r2][c2];
+  next[r2][c2] = tmp;
   return next;
 }
 
@@ -164,12 +150,14 @@ function applyGravityAndRefill(board: Board): { next: Board; fellKeys: string[] 
 
 function findHintMove(board: Board): string | null {
   for (let r = 0; r < GRID; r++) {
-    if (findMatches(shiftRowCopy(board, r, 1)).length > 0) return `Row ${r + 1} →`;
-    if (findMatches(shiftRowCopy(board, r, -1)).length > 0) return `Row ${r + 1} ←`;
-  }
-  for (let c = 0; c < GRID; c++) {
-    if (findMatches(shiftColCopy(board, c, 1)).length > 0) return `Col ${c + 1} ↓`;
-    if (findMatches(shiftColCopy(board, c, -1)).length > 0) return `Col ${c + 1} ↑`;
+    for (let c = 0; c < GRID; c++) {
+      if (c + 1 < GRID && findMatches(swapCellsCopy(board, r, c, r, c + 1)).length > 0) {
+        return `Row ${r + 1}, Col ${c + 1} →`;
+      }
+      if (r + 1 < GRID && findMatches(swapCellsCopy(board, r, c, r + 1, c)).length > 0) {
+        return `Row ${r + 1}, Col ${c + 1} ↓`;
+      }
+    }
   }
   return null;
 }
@@ -335,7 +323,13 @@ export function ZooDokuGame() {
   const [score, setScore] = useState(0);
   const [targetScore, setTargetScore] = useState(() => getLevelConfig(savedLevel).target);
   const [combo, setCombo] = useState(0);
-  const [activeSlide, setActiveSlide] = useState<{ kind: 'row' | 'col'; index: number } | null>(null);
+  const [selectedCell, setSelectedCell] = useState<{ r: number; c: number } | null>(null);
+  const [dragVisual, setDragVisual] = useState<{
+    r: number;
+    c: number;
+    dx: number;
+    dy: number;
+  } | null>(null);
   const [hintsLeft, setHintsLeft] = useState(3);
   const [poppingKeys, setPoppingKeys] = useState<Set<string>>(new Set());
   const [fallMap, setFallMap] = useState<Record<string, number>>({});
@@ -353,6 +347,8 @@ export function ZooDokuGame() {
   }>({ visible: true, mode: 'intro' });
 
   const blinkTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const boardFrameRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const boardRectRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const endedRef = useRef(false);
   const scoreRef = useRef(0);
   scoreRef.current = score;
@@ -363,12 +359,22 @@ export function ZooDokuGame() {
     startY: number;
     row: number;
     col: number;
+    axis: 'none' | 'row' | 'col';
     triggered: boolean;
-  }>({ active: false, startX: 0, startY: 0, row: 0, col: 0, triggered: false });
+  }>({ active: false, startX: 0, startY: 0, row: 0, col: 0, axis: 'none', triggered: false });
 
-  const boardPx = Math.min(width - 24, height - 320, 396);
+  // Bigger, bold board filling almost full mobile width & vertical play area
+  const boardPx = Math.min(width - 12, height - 250, 440);
   const cellPx = Math.floor(boardPx / GRID);
   const exactBoardPx = cellPx * GRID;
+
+  const refreshBoardRect = useCallback(() => {
+    boardFrameRef.current?.measureInWindow((x, y) => {
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        boardRectRef.current = { x, y };
+      }
+    });
+  }, []);
 
   const finishRound = useCallback(
     (finalScore: number, won: boolean) => {
@@ -443,7 +449,8 @@ export function ZooDokuGame() {
       setScore(0);
       setTargetScore(cfg.target);
       setCombo(0);
-      setActiveSlide(null);
+      setSelectedCell(null);
+      setDragVisual(null);
       setHintsLeft(3);
       setPoppingKeys(new Set());
       setFallMap({});
@@ -539,25 +546,23 @@ export function ZooDokuGame() {
     [finishRound, flashBanner, scheduleTimeout, spawnBubbleBursts, targetScore]
   );
 
-  const performSwipe = useCallback(
-    (kind: 'row' | 'col', index: number, dir: -1 | 1) => {
+  const performSwap = useCallback(
+    (r1: number, c1: number, r2: number, c2: number) => {
       if (busy || overlay.visible || endedRef.current) return;
-      const candidate =
-        kind === 'row' ? shiftRowCopy(board, index, dir) : shiftColCopy(board, index, dir);
+      if (r2 < 0 || r2 >= GRID || c2 < 0 || c2 >= GRID) return;
+      if (Math.abs(r1 - r2) + Math.abs(c1 - c2) !== 1) return;
+
+      const candidate = swapCellsCopy(board, r1, c1, r2, c2);
       const matches = findMatches(candidate);
-      setActiveSlide({ kind, index });
-      scheduleTimeout(() => setActiveSlide(null), 260);
+      setSelectedCell(null);
 
       if (matches.length === 0) {
-        setShakeMap((prev) => {
-          const next = { ...prev };
-          for (let i = 0; i < GRID; i++) {
-            const k = kind === 'row' ? `${index},${i}` : `${i},${index}`;
-            next[k] = (next[k] ?? 0) + 1;
-          }
-          return next;
-        });
-        flashBanner('TRY ANOTHER SLIDE!');
+        setShakeMap((prev) => ({
+          ...prev,
+          [`${r1},${c1}`]: (prev[`${r1},${c1}`] ?? 0) + 1,
+          [`${r2},${c2}`]: (prev[`${r2},${c2}`] ?? 0) + 1,
+        }));
+        flashBanner('NO MATCH!');
         AudioService.playEffect('tap');
         void AudioService.playHaptic('light');
         return;
@@ -568,7 +573,7 @@ export function ZooDokuGame() {
       AudioService.playEffect('whoosh');
       resolveCascades(candidate, score, 1);
     },
-    [board, busy, flashBanner, overlay.visible, resolveCascades, scheduleTimeout, score]
+    [board, busy, flashBanner, overlay.visible, resolveCascades, score]
   );
 
   const beginBoardDrag = useCallback(
@@ -582,8 +587,10 @@ export function ZooDokuGame() {
         startY: pageY,
         row,
         col,
+        axis: 'none',
         triggered: false,
       };
+      setDragVisual(null);
     },
     [busy, cellPx, overlay.visible]
   );
@@ -594,29 +601,61 @@ export function ZooDokuGame() {
       if (!sw.active || sw.triggered || busy || overlay.visible) return;
       const dx = pageX - sw.startX;
       const dy = pageY - sw.startY;
-      if (Math.abs(dx) >= 22 && Math.abs(dx) > Math.abs(dy)) {
-        sw.triggered = true;
-        performSwipe('row', sw.row, dx > 0 ? 1 : -1);
-      } else if (Math.abs(dy) >= 22 && Math.abs(dy) > Math.abs(dx)) {
-        sw.triggered = true;
-        performSwipe('col', sw.col, dy > 0 ? 1 : -1);
+      // Lock strictly to one direction on the single touched animal cube
+      if (sw.axis === 'none') {
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          sw.axis = Math.abs(dx) >= Math.abs(dy) ? 'row' : 'col';
+          void AudioService.playHaptic('light');
+        } else {
+          return;
+        }
+      }
+      const triggerPx = Math.max(22, Math.min(38, cellPx * 0.42));
+      if (sw.axis === 'row') {
+        const clamped = Math.max(-cellPx * 0.72, Math.min(cellPx * 0.72, dx));
+        setDragVisual({ r: sw.row, c: sw.col, dx: clamped, dy: 0 });
+        if (Math.abs(dx) >= triggerPx) {
+          sw.triggered = true;
+          setDragVisual(null);
+          performSwap(sw.row, sw.col, sw.row, sw.col + (dx > 0 ? 1 : -1));
+        }
+      } else {
+        const clamped = Math.max(-cellPx * 0.72, Math.min(cellPx * 0.72, dy));
+        setDragVisual({ r: sw.row, c: sw.col, dx: 0, dy: clamped });
+        if (Math.abs(dy) >= triggerPx) {
+          sw.triggered = true;
+          setDragVisual(null);
+          performSwap(sw.row, sw.col, sw.row + (dy > 0 ? 1 : -1), sw.col);
+        }
       }
     },
-    [busy, overlay.visible, performSwipe]
+    [busy, cellPx, overlay.visible, performSwap]
   );
 
   const endBoardDrag = useCallback(() => {
+    const sw = swipeRef.current;
+    // Also support tap/click-to-swap for easy mouse or finger play!
+    if (sw.active && !sw.triggered && !busy && !overlay.visible) {
+      if (selectedCell && Math.abs(selectedCell.r - sw.row) + Math.abs(selectedCell.c - sw.col) === 1) {
+        performSwap(selectedCell.r, selectedCell.c, sw.row, sw.col);
+      } else if (selectedCell && selectedCell.r === sw.row && selectedCell.c === sw.col) {
+        setSelectedCell(null);
+      } else {
+        setSelectedCell({ r: sw.row, c: sw.col });
+        void AudioService.playHaptic('light');
+      }
+    }
     swipeRef.current.active = false;
-  }, []);
+    swipeRef.current.axis = 'none';
+    setDragVisual(null);
+  }, [busy, overlay.visible, performSwap, selectedCell]);
 
   const onTouchStart = useCallback(
     (e: GestureResponderEvent) => {
-      beginBoardDrag(
-        e.nativeEvent.locationX,
-        e.nativeEvent.locationY,
-        e.nativeEvent.pageX,
-        e.nativeEvent.pageY
-      );
+      // Use board-relative page coordinates so child PetTiles never misreport the touched row/col!
+      const lx = e.nativeEvent.pageX - boardRectRef.current.x;
+      const ly = e.nativeEvent.pageY - boardRectRef.current.y;
+      beginBoardDrag(lx, ly, e.nativeEvent.pageX, e.nativeEvent.pageY);
     },
     [beginBoardDrag]
   );
@@ -714,7 +753,7 @@ export function ZooDokuGame() {
               <Text style={styles.bannerText}>{banner}</Text>
             </View>
           ) : (
-            <Text style={styles.tipText}>Swipe rows or columns to pop 3+ matching pets!</Text>
+            <Text style={styles.tipText}>Swipe or tap any animal to swap with a neighbor!</Text>
           )}
         </View>
 
@@ -722,10 +761,15 @@ export function ZooDokuGame() {
         <View style={styles.boardOuter}>
           <ConfettiBurst active={showConfetti} />
           <View
-            onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
-            onTouchEnd={onTouchEnd}
-            onTouchCancel={onTouchEnd}
+            ref={boardFrameRef}
+            onLayout={refreshBoardRect}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={onTouchStart}
+            onResponderMove={onTouchMove}
+            onResponderRelease={onTouchEnd}
+            onResponderTerminate={onTouchEnd}
             {...(webPointerHandlers as Record<string, unknown>)}
             style={[
               styles.boardFrame,
@@ -737,56 +781,50 @@ export function ZooDokuGame() {
             ]}
           >
             {board.map((rowArr, r) => (
-              <View key={r} style={styles.row}>
+              <View key={r} pointerEvents="none" style={styles.row}>
                 {rowArr.map((val, c) => {
                   const k = `${r},${c}`;
+                  const isDragged = dragVisual?.r === r && dragVisual?.c === c;
+                  const isSelected = selectedCell?.r === r && selectedCell?.c === c;
                   return (
-                    <PetTile
+                    <View
                       key={c}
-                      row={r}
-                      col={c}
-                      animalId={val}
-                      cellPx={cellPx}
-                      isPopping={poppingKeys.has(k)}
-                      isBlinking={blinkKey === k}
-                      fallTick={fallMap[k] ?? 0}
-                      shakeTick={shakeMap[k] ?? 0}
-                    />
+                      style={[
+                        isDragged
+                          ? {
+                              zIndex: 20,
+                              transform: [
+                                { translateX: dragVisual.dx },
+                                { translateY: dragVisual.dy },
+                                { scale: 1.08 },
+                              ],
+                            }
+                          : undefined,
+                        isSelected
+                          ? {
+                              zIndex: 10,
+                              borderRadius: 10,
+                              borderWidth: 2.5,
+                              borderColor: '#0EA5E9',
+                            }
+                          : undefined,
+                      ]}
+                    >
+                      <PetTile
+                        row={r}
+                        col={c}
+                        animalId={val}
+                        cellPx={cellPx}
+                        isPopping={poppingKeys.has(k)}
+                        isBlinking={blinkKey === k}
+                        fallTick={fallMap[k] ?? 0}
+                        shakeTick={shakeMap[k] ?? 0}
+                      />
+                    </View>
                   );
                 })}
               </View>
             ))}
-            {/* Subtle row/column swipe highlight lane */}
-            {activeSlide && activeSlide.kind === 'row' && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  top: activeSlide.index * cellPx,
-                  height: cellPx,
-                  borderWidth: 2,
-                  borderColor: 'rgba(14,165,233,0.65)',
-                  backgroundColor: 'rgba(56,189,248,0.12)',
-                }}
-              />
-            )}
-            {activeSlide && activeSlide.kind === 'col' && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  bottom: 0,
-                  left: activeSlide.index * cellPx,
-                  width: cellPx,
-                  borderWidth: 2,
-                  borderColor: 'rgba(14,165,233,0.65)',
-                  backgroundColor: 'rgba(56,189,248,0.12)',
-                }}
-              />
-            )}
             {/* Expanding shimmering bubble-burst ring particles */}
             {bubbles.map((b) => (
               <BubblePopFx key={b.id} x={b.x} y={b.y} color={b.color} />
