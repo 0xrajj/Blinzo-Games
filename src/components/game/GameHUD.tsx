@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
 
 interface GameHUDProps {
@@ -21,6 +22,8 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onRestart,
   accentColor = Colors.cyanLight,
 }) => {
+  const { isDark } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
   return (
     <View style={styles.container}>
       <Pressable
@@ -28,25 +31,42 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           AudioService.playEffect('tap');
           onPause();
         }}
-        style={[styles.iconBtn, Shadows.button]}
+        style={[
+          styles.iconBtn,
+          { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+          Shadows.button,
+        ]}
         accessibilityLabel="Pause game"
       >
-        <Ionicons name="pause" size={20} color={Colors.textPrimary} />
+        <Ionicons name="pause" size={20} color={palette.textPrimary} />
       </Pressable>
 
       <View style={styles.center}>
-        <Text style={[Typography.cardTitle, styles.title]} numberOfLines={1}>
+        <Text
+          style={[Typography.cardTitle, styles.title, { color: palette.textPrimary }]}
+          numberOfLines={1}
+        >
           {title}
         </Text>
         <View style={styles.pillsRow}>
           {levelLabel ? (
-            <View style={[styles.badge, { borderColor: accentColor }]}>
+            <View
+              style={[
+                styles.badge,
+                { backgroundColor: palette.surface, borderColor: accentColor },
+              ]}
+            >
               <Text style={[styles.badgeText, { color: accentColor }]}>{levelLabel}</Text>
             </View>
           ) : null}
-          <View style={styles.scorePill}>
-            <Ionicons name="star" size={12} color={Colors.orange} />
-            <Text style={styles.scoreText}>{score}</Text>
+          <View
+            style={[
+              styles.scorePill,
+              isDark ? { backgroundColor: 'rgba(250,204,21,0.18)', borderWidth: 1, borderColor: 'rgba(250,204,21,0.45)' } : null,
+            ]}
+          >
+            <Ionicons name="star" size={12} color={isDark ? '#FDE047' : Colors.orange} />
+            <Text style={[styles.scoreText, isDark ? { color: '#FEF08A' } : null]}>{score}</Text>
           </View>
         </View>
       </View>
@@ -56,10 +76,14 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
           AudioService.playEffect('tap');
           onRestart();
         }}
-        style={[styles.iconBtn, Shadows.button]}
+        style={[
+          styles.iconBtn,
+          { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+          Shadows.button,
+        ]}
         accessibilityLabel="Restart game"
       >
-        <Ionicons name="refresh" size={20} color={Colors.textPrimary} />
+        <Ionicons name="refresh" size={20} color={palette.textPrimary} />
       </Pressable>
     </View>
   );

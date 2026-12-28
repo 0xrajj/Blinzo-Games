@@ -6,12 +6,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { GAMES_BY_ID } from '@/games/registry';
 import { DifficultyLevel, useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 import { GameArtwork } from './GameArtwork';
 
 export const GameLaunchModal: React.FC = () => {
   const router = useRouter();
   const {
+    isDark,
     pendingLaunchGameId,
     cancelLaunchGame,
     setSelectedPlayMode,
@@ -23,6 +24,7 @@ export const GameLaunchModal: React.FC = () => {
   if (!pendingLaunchGameId) return null;
   const game = GAMES_BY_ID[pendingLaunchGameId];
   if (!game) return null;
+  const palette = isDark ? DarkColors : Colors;
 
   const launch = (mode: 'bot' | 'friend') => {
     AudioService.playEffect('select');
@@ -36,7 +38,10 @@ export const GameLaunchModal: React.FC = () => {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={cancelLaunchGame}>
       <Pressable style={styles.backdrop} onPress={cancelLaunchGame}>
-        <Pressable style={[styles.card, Shadows.floating]} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.borderSubtle, borderWidth: isDark ? 1.5 : 0 }, Shadows.floating]}
+          onPress={(e) => e.stopPropagation()}
+        >
           <LinearGradient colors={game.gradientColors} style={styles.headerBanner}>
             <GameArtwork gameId={game.id} size={64} />
             <View style={styles.titleBlock}>
@@ -45,7 +50,9 @@ export const GameLaunchModal: React.FC = () => {
             </View>
           </LinearGradient>
 
-          <Text style={styles.choosePrompt}>Difficulty & Play Mode</Text>
+          <Text style={[styles.choosePrompt, { color: palette.textSecondary }]}>
+            Difficulty & Play Mode
+          </Text>
 
           <View style={styles.diffRow}>
             {(['easy', 'medium', 'hard'] as DifficultyLevel[]).map((lvl) => {

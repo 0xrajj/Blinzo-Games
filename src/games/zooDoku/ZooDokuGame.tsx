@@ -314,7 +314,11 @@ const PetTile: React.FC<PetTileProps> = React.memo(
 export function ZooDokuGame() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
-  const { recordGameResult, gameProgress } = useBlinzo();
+  const { recordGameResult, gameProgress, isDark } = useBlinzo();
+  const textMain = isDark ? '#FFFFFF' : '#0F172A';
+  const textSub = isDark ? '#D8CCFF' : '#475569';
+  const surfaceBg = isDark ? 'rgba(33,24,82,0.92)' : 'rgba(255,255,255,0.92)';
+  const surfaceBorder = isDark ? '#4C3B9E' : '#DCE7F5';
   const savedLevel = Math.max(1, gameProgress.zooDoku?.unlockedLevel ?? 1);
   const { scheduleTimeout, clearAllTimeouts } = useTimeoutRegistry();
 
@@ -730,18 +734,21 @@ export function ZooDokuGame() {
         {/* Relaxing Goal Progress Bar (NO timer!) */}
         <View style={styles.barsWrap}>
           <View style={styles.barHeader}>
-            <Text style={styles.barLabel}>
+            <Text style={[styles.barLabel, { color: textMain }]}>
               GOAL: {score} / {targetScore} ({scorePct}%)
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               {combo >= 2 && <Text style={styles.comboPill}>×{combo} CHAIN!</Text>}
-              <Pressable style={styles.levelBtn} onPress={() => setShowPicker(true)}>
-                <Ionicons name="grid" size={12} color="#0F172A" />
-                <Text style={styles.levelBtnText}>100 Levels</Text>
+              <Pressable
+                style={[styles.levelBtn, { backgroundColor: surfaceBg, borderWidth: 1, borderColor: surfaceBorder }]}
+                onPress={() => setShowPicker(true)}
+              >
+                <Ionicons name="grid" size={12} color={textMain} />
+                <Text style={[styles.levelBtnText, { color: textMain }]}>100 Levels</Text>
               </Pressable>
             </View>
           </View>
-          <View style={styles.progressTrack}>
+          <View style={[styles.progressTrack, isDark ? { backgroundColor: 'rgba(255,255,255,0.16)' } : null]}>
             <View style={[styles.progressFill, { width: `${scorePct}%` }]} />
           </View>
         </View>
@@ -753,7 +760,9 @@ export function ZooDokuGame() {
               <Text style={styles.bannerText}>{banner}</Text>
             </View>
           ) : (
-            <Text style={styles.tipText}>Swipe or tap any animal to swap with a neighbor!</Text>
+            <Text style={[styles.tipText, { color: textSub }]}>
+              Swipe or tap any animal to swap with a neighbor!
+            </Text>
           )}
         </View>
 
@@ -841,9 +850,12 @@ export function ZooDokuGame() {
             <Ionicons name="bulb" size={18} color="#92400E" />
             <Text style={[styles.toolLabel, { color: '#92400E' }]}>Hint ({hintsLeft})</Text>
           </Pressable>
-          <Pressable onPress={handleShuffle} style={styles.toolBtn}>
-            <Ionicons name="shuffle" size={18} color="#0F172A" />
-            <Text style={styles.toolLabel}>Shuffle</Text>
+          <Pressable
+            onPress={handleShuffle}
+            style={[styles.toolBtn, { backgroundColor: surfaceBg, borderColor: surfaceBorder }]}
+          >
+            <Ionicons name="shuffle" size={18} color={textMain} />
+            <Text style={[styles.toolLabel, { color: textMain }]}>Shuffle</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -856,9 +868,9 @@ export function ZooDokuGame() {
         onRequestClose={() => setShowPicker(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.pickerCard}>
+          <View style={[styles.pickerCard, { backgroundColor: isDark ? '#211852' : '#FFFFFF' }]}>
             <View style={styles.pickerHeader}>
-              <Text style={styles.pickerTitle}>Choose Level (1–100)</Text>
+              <Text style={[styles.pickerTitle, { color: textMain }]}>Choose Level (1–100)</Text>
               <Pressable onPress={() => setShowPicker(false)}>
                 <Ionicons name="close-circle" size={26} color="#64748B" />
               </Pressable>

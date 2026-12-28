@@ -10,7 +10,7 @@ import Animated, {
 import { BouncyButton } from '@/components/BouncyButton';
 import { DifficultyLevel, useBlinzo } from '@/context/BlinzoContext';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
 
 export type OverlayMode = 'intro' | 'paused' | 'victory' | 'gameover';
 
@@ -47,7 +47,8 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
   onTertiary,
   showDifficulty,
 }) => {
-  const { selectedDifficulty, setSelectedDifficulty } = useBlinzo();
+  const { selectedDifficulty, setSelectedDifficulty, isDark } = useBlinzo();
+  const palette = isDark ? DarkColors : Colors;
   const [showModal, setShowModal] = useState(visible);
   const scale = useSharedValue(0.85);
 
@@ -103,8 +104,8 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
             <Text style={[Typography.screenTitle, styles.title]}>{title}</Text>
           </LinearGradient>
 
-          <View style={styles.body}>
-            <Text style={styles.subtitle}>{subtitle}</Text>
+          <View style={[styles.body, { backgroundColor: palette.surface }]}>
+            <Text style={[styles.subtitle, { color: palette.textSecondary }]}>{subtitle}</Text>
 
             {typeof stars === 'number' && mode === 'victory' ? (
               <View style={styles.starsRow}>
@@ -122,14 +123,14 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
             {typeof score === 'number' || typeof coinsEarned === 'number' ? (
               <View style={styles.statsRow}>
                 {typeof score === 'number' ? (
-                  <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>SCORE</Text>
-                    <Text style={styles.statValue}>{score}</Text>
+                  <View style={[styles.statBox, { backgroundColor: palette.surfaceLight, borderColor: palette.borderSubtle }]}>
+                    <Text style={[styles.statLabel, { color: palette.textMuted }]}>SCORE</Text>
+                    <Text style={[styles.statValue, { color: palette.textPrimary }]}>{score}</Text>
                   </View>
                 ) : null}
                 {typeof coinsEarned === 'number' && coinsEarned > 0 ? (
-                  <View style={styles.statBox}>
-                    <Text style={styles.statLabel}>COINS</Text>
+                  <View style={[styles.statBox, { backgroundColor: palette.surfaceLight, borderColor: palette.borderSubtle }]}>
+                    <Text style={[styles.statLabel, { color: palette.textMuted }]}>COINS</Text>
                     <Text style={[styles.statValue, { color: Colors.yellow }]}>
                       +{coinsEarned}
                     </Text>
