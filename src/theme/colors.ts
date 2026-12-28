@@ -67,32 +67,37 @@ export const Gradients = {
 
 export const DarkColors = {
   ...Colors,
-  // Professional Matte Charcoal / Graphite Surfaces
-  background: '#121418',
-  backgroundDeep: '#0D0F12',
-  backgroundElevated: '#171A20',
-  surface: '#1C2027',
-  surfaceLight: '#252A33',
-  cardLight: '#1C2027',
-  cardCream: '#22262E',
+  // Vibrant Royal Cosmos Arcade Theme — luminous deep violet-indigo with crisp pop!
+  background: '#0F0B29',
+  backgroundDeep: '#09061B',
+  backgroundElevated: '#1A1342',
+  surface: '#211852',
+  surfaceLight: '#2E226B',
+  cardLight: '#211852',
+  cardCream: '#2B1F63',
 
-  // High-Contrast Soft Ink
-  textPrimary: '#F1F5F9',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
-  textDark: '#F1F5F9',
-  textDarkMuted: '#94A3B8',
+  // High-Contrast Crisp Starlight Ink
+  textPrimary: '#FFFFFF',
+  textSecondary: '#D8CCFF',
+  textMuted: '#A799D9',
+  textDark: '#FFFFFF',
+  textDarkMuted: '#D8CCFF',
 
-  // Borders & Glass
-  borderSubtle: '#2E3440',
-  borderBright: '#3B4252',
-  glassSurface: 'rgba(28, 32, 39, 0.88)',
-  glassSurfaceStrong: 'rgba(28, 32, 39, 0.96)',
-  shadowDark: '#000000',
+  // Electric Luminous Borders & Glass
+  borderSubtle: '#3B2C82',
+  borderBright: '#634BD1',
+  glassSurface: 'rgba(33, 24, 82, 0.90)',
+  glassSurfaceStrong: 'rgba(33, 24, 82, 0.97)',
+  shadowDark: '#050214',
 } as const;
 
 export const DarkGradients = {
   ...Gradients,
-  universeBg: ['#121418', '#171A20', '#1C2027'] as const,
-  heroCard: ['#0284C7', '#1D4ED8', '#1E3A8A'] as const,
+  universeBg: ['#0F0B29', '#1D1248', '#0D2247'] as const,
+  heroCard: ['#7C3AED', '#2563EB', '#06B6D4'] as const,
+  goldBadge: ['#FDE047', '#F97316'] as const,
+  mintButton: ['#10B981', '#06B6D4'] as const,
+  coralButton: ['#EC4899', '#F97316'] as const,
+  purpleButton: ['#8B5CF6', '#06B6D4'] as const,
+  blueButton: ['#6366F1', '#0EA5E9'] as const,
 } as const;
