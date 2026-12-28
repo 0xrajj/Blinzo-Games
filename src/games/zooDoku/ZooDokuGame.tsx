@@ -881,8 +881,14 @@ export function ZooDokuGame() {
         onRequestClose={() => setShowPicker(false)}
       >
         <View style={styles.modalBackdrop}>
+          <View style={[styles.pickerCard, { backgroundColor: isDark ? '#162228' : '#FFFFFF' }]}>
             <View style={styles.pickerHeader}>
-              <Text style={[styles.pickerTitle, { color: textMain }]}>Choose Level (1–100)</Text>
+              <View>
+                <Text style={[styles.pickerTitle, { color: textMain }]}>Select Level (1–100)</Text>
+                <Text style={{ fontSize: 11, color: textSub, fontWeight: '600', marginTop: 1 }}>
+                  Unlocked: {Math.min(TOTAL_LEVELS, savedLevel)} / {TOTAL_LEVELS}
+                </Text>
+              </View>
               <Pressable onPress={() => setShowPicker(false)}>
                 <Ionicons name="close-circle" size={26} color="#64748B" />
               </Pressable>
@@ -890,17 +896,41 @@ export function ZooDokuGame() {
             <ScrollView contentContainerStyle={styles.pickerGrid}>
               {Array.from({ length: TOTAL_LEVELS }, (_, idx) => {
                 const lvl = idx + 1;
+                const locked = lvl > savedLevel;
                 const active = lvl === levelNum;
                 return (
                   <Pressable
                     key={lvl}
+                    disabled={locked}
                     onPress={() => {
                       setShowPicker(false);
                       loadLevel(lvl, false);
                     }}
-                    style={[styles.lvlTile, active && styles.lvlTileActive]}
+                    style={[
+                      styles.lvlTile,
+                      isDark && !active ? { backgroundColor: '#1E2E35' } : null,
+                      active && styles.lvlTileActive,
+                      locked && { opacity: 0.45 },
+                    ]}
                   >
-                    <Text style={[styles.lvlText, active && { color: '#FFFFFF' }]}>{lvl}</Text>
+                    {locked ? (
+                      <View style={{ alignItems: 'center' }}>
+                        <Ionicons name="lock-closed" size={11} color="#94A3B8" />
+                        <Text style={{ fontSize: 9, color: '#94A3B8', fontWeight: '700' }}>
+                          {lvl}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text
+                        style={[
+                          styles.lvlText,
+                          isDark && !active ? { color: '#F8FAFC' } : null,
+                          active && { color: '#FFFFFF' },
+                        ]}
+                      >
+                        {lvl}
+                      </Text>
+                    )}
                   </Pressable>
                 );
               })}
