@@ -602,5 +602,26 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
           <Circle cx={55} cy={30} r={6.5} fill="#FACC15" stroke="#FFFFFF" strokeWidth={1.6} />
         </Svg>
       );
+
+    case 'arrowChain':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          {/* Cast shadows */}
+          <Rect x={16} y={20} width={22} height={22} rx={6} fill="rgba(0,0,0,0.45)" />
+          <Rect x={46} y={20} width={22} height={22} rx={6} fill="rgba(0,0,0,0.45)" />
+          <Rect x={46} y={48} width={22} height={22} rx={6} fill="rgba(0,0,0,0.45)" />
+          {/* Domino glowing arrows */}
+          <Rect x={14} y={17} width={22} height={22} rx={6} fill="#0EA5E9" />
+          <Path d="M19 28 L31 28 M27 24 L31 28 L27 32" stroke="#FFFFFF" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <Rect x={44} y={17} width={22} height={22} rx={6} fill="#FACC15" />
+          <Path d="M55 22 L55 34 M51 30 L55 34 L59 30" stroke="#78350F" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <Rect x={44} y={45} width={22} height={22} rx={6} fill="#10B981" />
+          <Path d="M60 56 L48 56 M52 52 L48 56 L52 60" stroke="#FFFFFF" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          {/* Chain spark link */}
+          <Circle cx={40} cy={28} r={3.5} fill="#FEF08A" />
+          <Circle cx={55} cy={42} r={3.5} fill="#38BDF8" />
+        </Svg>
+      );
   }
 });

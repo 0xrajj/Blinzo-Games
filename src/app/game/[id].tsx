@@ -7,6 +7,7 @@ import { BlockFitGame } from '@/games/blockFit/BlockFitGame';
 import { BoltOutGame } from '@/games/boltOut/BoltOutGame';
 import { HelixDropGame } from '@/games/helixDrop/HelixDropGame';
 import { ZooDokuGame } from '@/games/zooDoku/ZooDokuGame';
+import { ArrowChainGame } from '@/games/arrowChain/ArrowChainGame';
 import { FlowConnectGame } from '@/games/flowConnect/FlowConnectGame';
 import { OneLineGame } from '@/games/oneLine/OneLineGame';
 import { TrafficJamGame } from '@/games/trafficJam/TrafficJamGame';
@@ -77,6 +78,8 @@ export default function GameLaunchRoute() {
       return <HelixDropGame />;
     case 'zooDoku':
       return <ZooDokuGame />;
+    case 'arrowChain':
+      return <ArrowChainGame />;
     case 'perfectStack':
       return <PerfectStackGame />;
     case 'colorSwitch':

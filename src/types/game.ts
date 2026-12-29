@@ -43,7 +43,8 @@ export type GameId =
   | 'blockFit'
   | 'boltOut'
   | 'helixDrop'
-  | 'zooDoku';
+  | 'zooDoku'
+  | 'arrowChain';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 

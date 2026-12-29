@@ -66,6 +66,7 @@ export const DEFAULT_HIGH_SCORES: HighScoreMap = {
   boltOut: 0,
   helixDrop: 0,
   zooDoku: 0,
+  arrowChain: 0,
 };
 
 const makeDefaultProgress = (gameId: GameId) => ({
@@ -124,6 +125,7 @@ export const createDefaultGameProgress = (): GameProgressMap => ({
   boltOut: makeDefaultProgress('boltOut'),
   helixDrop: makeDefaultProgress('helixDrop'),
   zooDoku: makeDefaultProgress('zooDoku'),
+  arrowChain: makeDefaultProgress('arrowChain'),
 });
 
 export const DEFAULT_ACHIEVEMENTS: Achievement[] = [

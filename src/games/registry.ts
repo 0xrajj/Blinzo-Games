@@ -8,6 +8,22 @@ import { Colors } from '@/theme';
  */
 export const GAMES_REGISTRY: GameDefinition[] = [
   {
+    id: 'arrowChain',
+    title: 'Arrow Chain',
+    tagline: 'One-Tap Domino Arrow Pops!',
+    description:
+      'Tap arrows to trigger glowing domino chains through armored 2×/3× blocks, gold 2× bonuses & stone shields across 500 levels!',
+    category: 'Puzzle',
+    difficulty: 'Easy',
+    primaryColor: '#0EA5E9',
+    secondaryColor: '#10B981',
+    gradientColors: ['#0284C7', '#10B981'],
+    accentColor: '#FEF08A',
+    isFeatured: true,
+    isPopular: true,
+    route: '/game/arrowChain',
+  },
+  {
     id: 'zooDoku',
     title: 'Zoo Slide',
     tagline: 'Swipe Rows & Match Cute Pets!',
