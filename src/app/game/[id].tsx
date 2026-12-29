@@ -8,6 +8,10 @@ import { BoltOutGame } from '@/games/boltOut/BoltOutGame';
 import { HelixDropGame } from '@/games/helixDrop/HelixDropGame';
 import { ZooDokuGame } from '@/games/zooDoku/ZooDokuGame';
 import { ArrowChainGame } from '@/games/arrowChain/ArrowChainGame';
+import { TargetHitGame } from '@/games/targetHit/TargetHitGame';
+import { ShadowStitchGame } from '@/games/shadowStitch/ShadowStitchGame';
+import { MagnetSplitGame } from '@/games/magnetSplit/MagnetSplitGame';
+import { GemCannonGame } from '@/games/gemCannon/GemCannonGame';
 import { FlowConnectGame } from '@/games/flowConnect/FlowConnectGame';
 import { OneLineGame } from '@/games/oneLine/OneLineGame';
 import { TrafficJamGame } from '@/games/trafficJam/TrafficJamGame';
@@ -80,6 +84,14 @@ export default function GameLaunchRoute() {
       return <ZooDokuGame />;
     case 'arrowChain':
       return <ArrowChainGame />;
+    case 'targetHit':
+      return <TargetHitGame />;
+    case 'shadowStitch':
+      return <ShadowStitchGame />;
+    case 'magnetSplit':
+      return <MagnetSplitGame />;
+    case 'gemCannon':
+      return <GemCannonGame />;
     case 'perfectStack':
       return <PerfectStackGame />;
     case 'colorSwitch':
