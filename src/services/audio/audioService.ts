@@ -132,7 +132,7 @@ class AudioServiceImpl {
   public preloadCommon(): void {
     if (Platform.OS === 'web') return;
     try {
-      const common: SoundEffectType[] = ['tap', 'coin'];
+      const common: SoundEffectType[] = ['tap', 'select', 'coin', 'pop', 'whoosh'];
       for (const effect of common) {
         if (!this.nativePlayers[effect]) {
           this.nativePlayers[effect] = createAudioPlayer(SFX_ASSETS[effect]);
@@ -224,7 +224,7 @@ class AudioServiceImpl {
   public playEffect(effect: SoundEffectType): void {
     const now = Date.now();
     const last = this.lastSoundAt[effect] ?? 0;
-    if (now - last < 38) return;
+    if (now - last < 28) return;
     this.lastSoundAt[effect] = now;
 
     if (this.settings.soundEnabled) {
