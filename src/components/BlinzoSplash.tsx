@@ -30,8 +30,8 @@ const BouncingLetter: React.FC<{ char: string; index: number; isAccent?: boolean
   const opacity = useSharedValue(0);
 
   useEffect(() => {
-    const delay = 140 + index * 55;
-    opacity.value = withDelay(delay, withTiming(1, { duration: 240 }));
+    const delay = 60 + index * 35;
+    opacity.value = withDelay(delay, withTiming(1, { duration: 160 }));
     translateY.value = withDelay(
       delay,
       withSequence(
@@ -68,7 +68,7 @@ export const BlinzoSplash: React.FC<BlinzoSplashProps> = ({ visible }) => {
 
   useEffect(() => {
     mascotScale.value = withSpring(1, { damping: 11, stiffness: 220 });
-    progress.value = withTiming(1, { duration: 1900, easing: Easing.inOut(Easing.cubic) });
+    progress.value = withTiming(1, { duration: 880, easing: Easing.inOut(Easing.cubic) });
 
     blobScale.value = withRepeat(
       withSequence(
@@ -90,7 +90,7 @@ export const BlinzoSplash: React.FC<BlinzoSplashProps> = ({ visible }) => {
 
   useEffect(() => {
     if (!visible) {
-      containerOpacity.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) });
+      containerOpacity.value = withTiming(0, { duration: 120, easing: Easing.out(Easing.cubic) });
     }
   }, [containerOpacity, visible]);
 

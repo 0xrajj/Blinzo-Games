@@ -19,7 +19,7 @@ const AppNavigatorWithSplash: React.FC = () => {
 
   useEffect(() => {
     AudioService.preloadCommon();
-    const t = setTimeout(() => setMinDelayDone(true), 2000);
+    const t = setTimeout(() => setMinDelayDone(true), 950);
     return () => clearTimeout(t);
   }, []);
 
@@ -27,7 +27,7 @@ const AppNavigatorWithSplash: React.FC = () => {
 
   useEffect(() => {
     if (!showSplash) {
-      const unmountTimer = setTimeout(() => setSplashMounted(false), 190);
+      const unmountTimer = setTimeout(() => setSplashMounted(false), 140);
       return () => clearTimeout(unmountTimer);
     }
   }, [showSplash]);
@@ -48,7 +48,7 @@ const AppNavigatorWithSplash: React.FC = () => {
           options={{
             headerShown: false,
             animation: 'fade',
-            animationDuration: 100,
+            animationDuration: 60,
           }}
         />
       </Stack>
