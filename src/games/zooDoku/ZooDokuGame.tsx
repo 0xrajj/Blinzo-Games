@@ -351,8 +351,6 @@ export function ZooDokuGame() {
   }>({ visible: true, mode: 'intro' });
 
   const blinkTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const boardFrameRef = useRef<React.ComponentRef<typeof View> | null>(null);
-  const boardRectRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const endedRef = useRef(false);
   const scoreRef = useRef(0);
   scoreRef.current = score;
@@ -371,14 +369,6 @@ export function ZooDokuGame() {
   const boardPx = Math.min(width - 12, height - 250, 440);
   const cellPx = Math.floor(boardPx / GRID);
   const exactBoardPx = cellPx * GRID;
-
-  const refreshBoardRect = useCallback(() => {
-    boardFrameRef.current?.measureInWindow((x, y) => {
-      if (Number.isFinite(x) && Number.isFinite(y)) {
-        boardRectRef.current = { x, y };
-      }
-    });
-  }, []);
 
   const finishRound = useCallback(
     (finalScore: number, won: boolean) => {
@@ -544,8 +534,8 @@ export function ZooDokuGame() {
 
         scheduleTimeout(() => {
           resolveCascades(refilled, nextScore, chain + 1);
-        }, 280);
-      }, 250);
+        }, 180);
+      }, 170);
     },
     [finishRound, flashBanner, scheduleTimeout, spawnBubbleBursts, targetScore]
   );
@@ -748,8 +738,6 @@ export function ZooDokuGame() {
         <View style={styles.boardOuter}>
           <ConfettiBurst active={showConfetti} />
           <View
-            ref={boardFrameRef}
-            onLayout={refreshBoardRect}
             {...(webBoardMoveHandlers as Record<string, unknown>)}
             style={[
               styles.boardFrame,
