@@ -36,11 +36,11 @@ export const GameCard: React.FC<GameCardProps> = React.memo(({
   }));
 
   const handlePressIn = useCallback(() => {
-    scale.value = withSpring(0.96, { damping: 18, stiffness: 460, mass: 0.6 });
+    scale.value = withSpring(0.96, { damping: 20, stiffness: 620, mass: 0.45 });
   }, [scale]);
 
   const handlePressOut = useCallback(() => {
-    scale.value = withSpring(1, { damping: 16, stiffness: 400, mass: 0.6 });
+    scale.value = withSpring(1, { damping: 18, stiffness: 560, mass: 0.45 });
   }, [scale]);
 
   const handlePress = useCallback(() => {

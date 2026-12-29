@@ -43,13 +43,13 @@ export const BouncyButton: React.FC<BouncyButtonProps> = React.memo(({
 
   const handlePressIn = useCallback(() => {
     if (disabled) return;
-    scale.value = withSpring(0.95, { damping: 18, stiffness: 480, mass: 0.6 });
-    translateY.value = withSpring(2, { damping: 18, stiffness: 480, mass: 0.6 });
+    scale.value = withSpring(0.95, { damping: 20, stiffness: 640, mass: 0.45 });
+    translateY.value = withSpring(2, { damping: 20, stiffness: 640, mass: 0.45 });
   }, [disabled, scale, translateY]);
 
   const handlePressOut = useCallback(() => {
-    scale.value = withSpring(1, { damping: 16, stiffness: 420, mass: 0.6 });
-    translateY.value = withSpring(0, { damping: 16, stiffness: 420, mass: 0.6 });
+    scale.value = withSpring(1, { damping: 18, stiffness: 580, mass: 0.45 });
+    translateY.value = withSpring(0, { damping: 18, stiffness: 580, mass: 0.45 });
   }, [scale, translateY]);
 
   const handlePress = useCallback(() => {
