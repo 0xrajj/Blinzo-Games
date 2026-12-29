@@ -67,6 +67,10 @@ export const DEFAULT_HIGH_SCORES: HighScoreMap = {
   helixDrop: 0,
   zooDoku: 0,
   arrowChain: 0,
+  targetHit: 0,
+  shadowStitch: 0,
+  magnetSplit: 0,
+  gemCannon: 0,
 };
 
 const makeDefaultProgress = (gameId: GameId) => ({
@@ -126,6 +130,10 @@ export const createDefaultGameProgress = (): GameProgressMap => ({
   helixDrop: makeDefaultProgress('helixDrop'),
   zooDoku: makeDefaultProgress('zooDoku'),
   arrowChain: makeDefaultProgress('arrowChain'),
+  targetHit: makeDefaultProgress('targetHit'),
+  shadowStitch: makeDefaultProgress('shadowStitch'),
+  magnetSplit: makeDefaultProgress('magnetSplit'),
+  gemCannon: makeDefaultProgress('gemCannon'),
 });
 
 export const DEFAULT_ACHIEVEMENTS: Achievement[] = [

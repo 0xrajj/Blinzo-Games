@@ -65,11 +65,11 @@ export const HomeScreen: React.FC = () => {
             <View style={styles.heroLeft}>
               <View style={styles.heroBadge}>
                 <Ionicons name="sparkles" size={12} color={Colors.textDark} />
-                <Text style={styles.heroBadgeText}>36 MINI-GAMES</Text>
+                <Text style={styles.heroBadgeText}>{GAMES_REGISTRY.length} MINI-GAMES</Text>
               </View>
               <Text style={[Typography.heroTitle, styles.heroTitle]}>Ready to Play?</Text>
               <Text style={styles.heroSubtitle}>
-                Jump into puzzles, reflex challenges, and 3D arcade runs — 100% offline!
+                Jump into puzzles, reflex challenges, and 3D arcade runs — private, smooth &amp; ready anytime!
               </Text>
               <View style={styles.heroBtnWrap}>
                 <BouncyButton

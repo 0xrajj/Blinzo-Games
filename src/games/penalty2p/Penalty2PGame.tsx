@@ -104,8 +104,25 @@ export const Penalty2PGame: React.FC = () => {
   }, []);
 
   useAppStatePause(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (phase === 'reveal') {
+      const L = layoutRef.current;
+      pendingShotRef.current = null;
+      setBallTrail([]);
+      setNetRipple(0);
+      setResultText(null);
+      setAimPoint(null);
+      setBallState({ x: L.spotX, y: L.spotY, r: 21, spin: 0, shadowY: L.spotY + 8 });
+      setKeeperState({ x: L.w / 2, y: L.goalY + L.goalH * 0.78, lean: 0 });
+      setPhase('striker');
+    }
     setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
   }, !overlay.visible);
 
@@ -156,9 +173,10 @@ export const Penalty2PGame: React.FC = () => {
       const inX = shotTarget.x >= L.goalX + 8 && shotTarget.x <= L.goalX + L.goalW - 8;
       const inY = shotTarget.y >= L.goalY + 8 && shotTarget.y <= L.goalY + L.goalH - 4;
       const hitPost =
+        inY &&
         !inX &&
-        Math.abs(shotTarget.x - L.goalX) < 12 ||
-        (!inX && Math.abs(shotTarget.x - (L.goalX + L.goalW)) < 12);
+        (Math.abs(shotTarget.x - L.goalX) < 12 ||
+          Math.abs(shotTarget.x - (L.goalX + L.goalW)) < 12);
 
       // Keeper reaches their dive target; check if keeper intercepts ball
       const saveDist = Math.hypot(shotTarget.x - keeperTarget.x, shotTarget.y - keeperTarget.y);

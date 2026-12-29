@@ -44,7 +44,11 @@ export type GameId =
   | 'boltOut'
   | 'helixDrop'
   | 'zooDoku'
-  | 'arrowChain';
+  | 'arrowChain'
+  | 'targetHit'
+  | 'shadowStitch'
+  | 'magnetSplit'
+  | 'gemCannon';
 
 export type GameCategory = 'Puzzle' | 'Arcade' | 'Reflex' | '3D Action';
 

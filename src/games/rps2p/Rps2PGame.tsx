@@ -151,6 +151,8 @@ export const Rps2PGame: React.FC = () => {
       if (p1Pick) return;
       setP1Pick(choice);
       if (isBotMode) {
+        // Event handler (not render) — safe random bot move
+        // eslint-disable-next-line react-hooks/purity
         const botChoice = CHOICES[Math.floor(Math.random() * CHOICES.length)].id;
         setP2Pick(botChoice);
         resolveRound(choice, botChoice);

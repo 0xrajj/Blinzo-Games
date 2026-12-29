@@ -151,6 +151,8 @@ export const ChessGame: React.FC = () => {
     if (aiTimerRef.current) clearTimeout(aiTimerRef.current);
     if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     stopMoveAnim();
+    setMovingAnim(null);
+    setIsAIThinking(false);
     setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
   }, !overlay.visible && status.state === 'playing');
 

@@ -122,7 +122,10 @@ export const GamesScreen: React.FC = () => {
     <UniverseBackground>
       <AnimatedScreen>
         <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <BlinzoHeader title="All Games" subtitle="36 Handcrafted Mini-Games" />
+        <BlinzoHeader
+          title="All Games"
+          subtitle={`${GAMES_REGISTRY.length} Handcrafted Mini-Games`}
+        />
 
         {/* Search Input Bar */}
         <View style={styles.searchOuter}>
@@ -192,6 +195,38 @@ export const GamesScreen: React.FC = () => {
           </ScrollView>
         </View>
 
+        {/* Live Total Games Count Bar */}
+        <View style={styles.countBar}>
+          <View
+            style={[
+              styles.countPill,
+              isDark && {
+                backgroundColor: palette.surface,
+                borderColor: palette.borderSubtle,
+              },
+            ]}
+          >
+            <Ionicons name="game-controller" size={14} color={isDark ? '#38BDF8' : Colors.electricBlue} />
+            <Text style={[styles.countText, { color: palette.textPrimary }]}>
+              {selectedCategory === 'All' && searchQuery.trim().length === 0
+                ? `${GAMES_REGISTRY.length} Total Games`
+                : `Showing ${filteredGames.length} of ${GAMES_REGISTRY.length} Games`}
+            </Text>
+          </View>
+          {(selectedCategory !== 'All' || searchQuery.trim().length > 0) && (
+            <Pressable
+              onPress={() => {
+                AudioService.playEffect('tap');
+                setSearchQuery('');
+                setSelectedCategory('All');
+              }}
+              hitSlop={6}
+            >
+              <Text style={styles.resetFilterText}>Reset</Text>
+            </Pressable>
+          )}
+        </View>
+
         <FlatList
           ref={listRef}
           data={filteredGames}
@@ -207,10 +242,18 @@ export const GamesScreen: React.FC = () => {
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           ListEmptyComponent={
-            <View style={[styles.emptyCard, Shadows.card]}>
+            <View
+              style={[
+                styles.emptyCard,
+                Shadows.card,
+                isDark && { backgroundColor: palette.surface, borderColor: palette.borderSubtle },
+              ]}
+            >
               <Ionicons name="search-outline" size={34} color={Colors.electricBlue} />
-              <Text style={[Typography.cardTitle, styles.emptyTitle]}>No Games Found</Text>
-              <Text style={styles.emptyDesc}>
+              <Text style={[Typography.cardTitle, styles.emptyTitle, { color: palette.textPrimary }]}>
+                No Games Found
+              </Text>
+              <Text style={[styles.emptyDesc, { color: palette.textSecondary }]}>
                 No games matched “{searchQuery}”. Try another word or reset filters.
               </Text>
               <BouncyButton
@@ -256,7 +299,34 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   filterWrap: {
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  countBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    marginBottom: Spacing.sm,
+  },
+  countPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(37,99,235,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(37,99,235,0.2)',
+  },
+  countText: {
+    ...Typography.badge,
+    fontSize: 12,
+  },
+  resetFilterText: {
+    ...Typography.badge,
+    fontSize: 12,
+    color: Colors.electricBlue,
   },
   filterScroll: {
     paddingHorizontal: Spacing.lg,

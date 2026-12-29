@@ -155,27 +155,6 @@ export const SettingsScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
-          {/* Appearance (Matte Dark Mode) */}
-          <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
-            Appearance
-          </Text>
-          <View
-            style={[
-              styles.card,
-              Shadows.card,
-              isDark && { backgroundColor: DarkColors.surface, borderColor: DarkColors.borderSubtle },
-            ]}
-          >
-            <SettingToggleRow
-              icon="moon"
-              iconColor="#38BDF8"
-              label="Matte Dark Mode"
-              description="Soft charcoal graphite UI for comfortable viewing"
-              value={isDark}
-              onValueChange={(dark) => updateSettings({ themeMode: dark ? 'dark' : 'light' })}
-            />
-          </View>
-
           {/* Audio & Haptics */}
           <Text style={[Typography.sectionTitle, styles.sectionTitle, { color: palette.textPrimary }]}>
             Audio & Feel

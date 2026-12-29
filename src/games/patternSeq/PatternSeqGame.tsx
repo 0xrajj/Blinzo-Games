@@ -168,6 +168,8 @@ export const PatternSeqGame: React.FC = () => {
         setShowConfetti(true);
         AudioService.playEffect('victory');
 
+        // Event handler (not render) — safe random pad selection
+        // eslint-disable-next-line react-hooks/purity
         const nextSeq = [...sequence, Math.floor(Math.random() * 4)];
         setSequence(nextSeq);
         const tNext = setTimeout(() => {

@@ -336,7 +336,7 @@ export const BlinzoProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setCosmetics(DEFAULT_COSMETICS);
   }, []);
 
-  const isDark = settings.themeMode === 'dark';
+  const isDark = false;
   const contextValue = useMemo<BlinzoContextValue>(
     () => ({
       isReady,

@@ -100,6 +100,16 @@ export function simulateChainCount(
  * Finds the best remaining arrow to tap for the largest chain reaction (used by Hint).
  */
 export function findBestChainStart(cells: ChainCell[], size: number): string | null {
+  return findBestChainInfo(cells, size).bestId;
+}
+
+/**
+ * Returns both the best starting arrow ID and the projected chain hit count.
+ */
+export function findBestChainInfo(
+  cells: ChainCell[],
+  size: number
+): { bestId: string | null; hitCount: number } {
   let bestId: string | null = null;
   let bestScore = -1;
   for (const cell of cells) {
@@ -110,11 +120,11 @@ export function findBestChainStart(cells: ChainCell[], size: number): string | n
       bestId = cell.id;
     }
   }
-  return bestId;
+  return { bestId, hitCount: Math.max(0, bestScore) };
 }
 
 /**
- * Generates one of 200 progressively tougher Arrow Chain levels.
+ * Generates one of 500 progressively tougher Arrow Chain levels.
  * Bigger grids (7x7 -> 12x12), multi-hit armored arrows (2x / 3x), gold bonus arrows & stone blockers!
  */
 const cache = new Map<number, ArrowChainLevel>();

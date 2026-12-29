@@ -315,7 +315,10 @@ export const Pool2PGame: React.FC = () => {
   useEffect(() => () => stopLoop(), [stopLoop]);
 
   useAppStatePause(() => {
-    stopLoop();
+    if (botTimerRef.current) {
+      clearTimeout(botTimerRef.current);
+      botTimerRef.current = null;
+    }
     simRef.current.playing = false;
     setOverlay((prev) => (prev.visible ? prev : { visible: true, mode: 'paused' }));
   }, !overlay.visible);
@@ -867,6 +870,16 @@ export const Pool2PGame: React.FC = () => {
             if (overlay.mode === 'intro' || overlay.mode === 'paused') {
               setOverlay((o) => ({ ...o, visible: false }));
               simRef.current.playing = true;
+              simRef.current.lastTime = 0;
+              if (
+                overlay.mode === 'paused' &&
+                isBotMode &&
+                simRef.current.turn === 2 &&
+                !simRef.current.moving
+              ) {
+                if (botTimerRef.current) clearTimeout(botTimerRef.current);
+                botTimerRef.current = setTimeout(triggerBotShot, 600);
+              }
             } else {
               resetTable(false);
             }

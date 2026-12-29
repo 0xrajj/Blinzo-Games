@@ -333,8 +333,10 @@ export const ArrowOutGame: React.FC = () => {
     AsyncStorage.getItem(STARS_STORAGE_KEY)
       .then((raw) => {
         if (raw) {
-          const parsed = JSON.parse(raw) as Record<number, number>;
-          setBestStars(parsed);
+          const parsed = JSON.parse(raw) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            setBestStars(parsed as Record<number, number>);
+          }
         }
       })
       .catch(() => {});
@@ -344,7 +346,7 @@ export const ArrowOutGame: React.FC = () => {
     setBestStars((prev) => {
       if ((prev[lvl] ?? 0) >= stars) return prev;
       const next = { ...prev, [lvl]: stars };
-      void AsyncStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(next));
+      void AsyncStorage.setItem(STARS_STORAGE_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
   }, []);
