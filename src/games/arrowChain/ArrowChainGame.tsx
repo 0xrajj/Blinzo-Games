@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   Modal,
   Platform,
   Pressable,
@@ -12,7 +14,6 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { UniverseBackground } from '@/components';
 import { ConfettiBurst } from '@/components/game/ConfettiBurst';
 import { GameHUD } from '@/components/game/GameHUD';
@@ -21,7 +22,7 @@ import { useBlinzo } from '@/context/BlinzoContext';
 import { useAppStatePause } from '@/hooks/useAppStatePause';
 import { useTimeoutRegistry } from '@/hooks/useTimeoutRegistry';
 import { AudioService } from '@/services/audio/audioService';
-import { Colors, DarkColors, Radii, Shadows, Spacing, Typography } from '@/theme';
+import { Colors, DarkColors, Radii, Spacing, Typography } from '@/theme';
 import {
   ArrowChainLevel,
   ChainCell,
@@ -32,31 +33,61 @@ import {
   TOTAL_ARROW_CHAIN_LEVELS,
 } from './levels';
 
+const DIR_ICON: Record<ChainDir, 'arrow-up' | 'arrow-forward' | 'arrow-down' | 'arrow-back'> = {
+  up: 'arrow-up',
+  right: 'arrow-forward',
+  down: 'arrow-down',
+  left: 'arrow-back',
+};
+
+const TILE_LIP_MAP: Record<string, string> = {
+  '#0EA5E9': '#0369A1',
+  '#10B981': '#047857',
+  '#F59E0B': '#B45309',
+  '#F43F5E': '#BE123C',
+  '#06B6D4': '#0E7490',
+  '#F97316': '#C2410C',
+  '#3B82F6': '#1D4ED8',
+  '#14B8A6': '#0F766E',
+  '#FACC15': '#B45309',
+  '#64748B': '#334155',
+};
+
 const SCALE_NOTES = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+let sharedWebCtx: AudioContext | null = null;
+let lastToneAt = 0;
 
 function playChainTone(chainIdx: number, isGold: boolean) {
+  const nowMs = Date.now();
+  if (nowMs - lastToneAt < 50) return;
+  lastToneAt = nowMs;
+
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     try {
-      const Ctor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (Ctor) {
-        const ctx = new Ctor();
+      if (!sharedWebCtx) {
+        const Ctor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (Ctor) sharedWebCtx = new Ctor();
+      }
+      const ctx = sharedWebCtx;
+      if (ctx) {
+        if (ctx.state === 'suspended') void ctx.resume();
         const now = ctx.currentTime;
-        const base = SCALE_NOTES[Math.min(SCALE_NOTES.length - 1, chainIdx % SCALE_NOTES.length)];
+        const base = SCALE_NOTES[chainIdx % SCALE_NOTES.length];
         const freq = isGold ? base * 1.5 : base;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = isGold ? 'triangle' : 'sine';
         osc.frequency.setValueAtTime(freq, now);
-        osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.15, now + 0.06);
         gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(0.14, now + 0.01);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        gain.gain.linearRampToValueAtTime(0.1, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.18);
+        osc.stop(now + 0.13);
         return;
       }
     } catch {
@@ -78,24 +109,365 @@ interface FlyingArrow {
   hitIds: Set<string>;
 }
 
-interface ShockRing {
-  id: number;
-  x: number;
-  y: number;
-  r: number;
-  color: string;
-  opacity: number;
-}
-
-interface Spark {
+interface BlastShard {
   id: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  life: number;
+  angle: number;
+  length: number;
   color: string;
+  life: number;
 }
+
+interface BlastFlash {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  life: number;
+}
+
+interface ArrowTileProps {
+  cell: ChainCell;
+  cellPx: number;
+  isHint: boolean;
+  disabled: boolean;
+  dirNudge: Animated.Value;
+  onPress: (cell: ChainCell) => void;
+}
+
+/**
+ * Glossy 3D machined keycap tile with zero-lag directional nudge:
+ * binds to 1 of 4 shared native-driver Animated.Values (up/right/down/left)
+ * so all 144 arrows gently nudge in their own direction using ONLY 4 animations!
+ */
+const ArrowTile: React.FC<ArrowTileProps> = React.memo(
+  ({ cell, cellPx, isHint, disabled, dirNudge, onPress }) => {
+    const pad = cellPx < 36 ? 1.5 : 2;
+    const tileW = cellPx - pad * 2;
+    const isBlocker = cell.kind === 'blocker';
+    const isGold = cell.kind === 'gold';
+    const radius = Math.max(6, Math.floor(tileW * 0.22));
+    const faceColor = isBlocker ? '#475569' : isGold ? '#F59E0B' : cell.color;
+    const lipColor = isBlocker
+      ? '#1E293B'
+      : isGold
+        ? '#92400E'
+        : TILE_LIP_MAP[cell.color] ?? 'rgba(0,0,0,0.3)';
+    const fontSize = Math.max(14, Math.floor(tileW * 0.56));
+
+    const arrowScale = dirNudge.interpolate({
+      inputRange: [-2.4, 3.6],
+      outputRange: [0.94, 1.14],
+    });
+    const arrowOpacity = dirNudge.interpolate({
+      inputRange: [-2.4, 3.6],
+      outputRange: [0.82, 1.0],
+    });
+    const arrowTransform = isBlocker
+      ? undefined
+      : cell.dir === 'right'
+        ? [{ translateX: dirNudge }, { scale: arrowScale }]
+        : cell.dir === 'left'
+          ? [{ translateX: Animated.multiply(dirNudge, -1) }, { scale: arrowScale }]
+          : cell.dir === 'down'
+            ? [{ translateY: dirNudge }, { scale: arrowScale }]
+            : [{ translateY: Animated.multiply(dirNudge, -1) }, { scale: arrowScale }];
+
+    return (
+      <Pressable
+        disabled={isBlocker || disabled}
+        onPress={() => onPress(cell)}
+        style={{
+          position: 'absolute',
+          left: cell.c * cellPx + pad,
+          top: cell.r * cellPx + pad,
+          width: tileW,
+          height: tileW,
+          borderRadius: radius,
+          backgroundColor: faceColor,
+          borderTopWidth: isHint ? 2.5 : 2.2,
+          borderLeftWidth: isHint ? 2.5 : 1.4,
+          borderRightWidth: isHint ? 2.5 : 1.4,
+          borderBottomWidth: tileW < 34 ? 3.5 : 4.8,
+          borderTopColor: isHint ? '#FEF08A' : isGold ? '#FFFBEB' : 'rgba(255,255,255,0.68)',
+          borderLeftColor: isHint ? '#FEF08A' : isGold ? '#FDE047' : 'rgba(255,255,255,0.28)',
+          borderRightColor: isHint ? '#FEF08A' : isGold ? '#FDE047' : 'rgba(255,255,255,0.28)',
+          borderBottomColor: isHint ? '#D97706' : lipColor,
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          zIndex: isHint ? 10 : 1,
+        }}
+      >
+        {/* Crisp glossy top glass reflection band */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 2,
+            left: 3,
+            right: 3,
+            height: '40%',
+            borderRadius: Math.max(4, radius - 2),
+            backgroundColor: isGold ? 'rgba(255,255,255,0.38)' : 'rgba(255,255,255,0.26)',
+          }}
+        />
+        {/* Subtle crisp bottom inner rim highlight for jewel-like finish */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            bottom: 1.5,
+            left: 5,
+            right: 5,
+            height: 2,
+            borderRadius: 1,
+            backgroundColor: 'rgba(255,255,255,0.18)',
+          }}
+        />
+        <Animated.View
+          style={
+            arrowTransform
+              ? { transform: arrowTransform, opacity: arrowOpacity }
+              : undefined
+          }
+        >
+          <Ionicons
+            name={isBlocker ? 'shield' : DIR_ICON[cell.dir]}
+            size={fontSize}
+            color={isBlocker ? '#CBD5E1' : isGold ? '#FFFBEB' : '#FFFFFF'}
+            style={{
+              textShadowColor: isBlocker ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.28)',
+              textShadowOffset: { width: 0, height: 1.5 },
+              textShadowRadius: 2,
+            }}
+          />
+        </Animated.View>
+        {!isBlocker && cell.hp > 1 && (
+          <Text
+            style={[
+              styles.hpCorner,
+              cell.hp >= 3 ? { backgroundColor: '#DC2626' } : null,
+            ]}
+          >
+            {cell.hp}
+          </Text>
+        )}
+        {isGold && <Text style={styles.starCorner}>★</Text>}
+      </Pressable>
+    );
+  }
+);
+
+interface ArrowBoardProps {
+  remaining: ChainCell[];
+  cellPx: number;
+  hintId: string | null;
+  disabled: boolean;
+  nudgeH: Animated.Value;
+  nudgeV: Animated.Value;
+  onPress: (cell: ChainCell) => void;
+}
+
+/**
+ * Isolated memoized board — NEVER re-renders when the FX overlay animates!
+ */
+const ArrowBoard: React.FC<ArrowBoardProps> = React.memo(
+  ({ remaining, cellPx, hintId, disabled, nudgeH, nudgeV, onPress }) => (
+    <>
+      {remaining.map((cell) => (
+        <ArrowTile
+          key={cell.id}
+          cell={cell}
+          cellPx={cellPx}
+          isHint={hintId === cell.id}
+          disabled={disabled}
+          dirNudge={cell.dir === 'left' || cell.dir === 'right' ? nudgeH : nudgeV}
+          onPress={onPress}
+        />
+      ))}
+    </>
+  )
+);
+
+interface FxOverlayProps {
+  cellPx: number;
+  exactBoardPx: number;
+  flyingRef: React.MutableRefObject<FlyingArrow[]>;
+  shardsRef: React.MutableRefObject<BlastShard[]>;
+  flashesRef: React.MutableRefObject<BlastFlash[]>;
+  fxTick: number;
+}
+
+/**
+ * Isolated VFX layer — only this lightweight overlay updates during chain reactions.
+ * Uses GPU-composited translateX/translateY instead of left/top Yoga relayouts!
+ */
+const FxOverlay: React.FC<FxOverlayProps> = React.memo(
+  ({ cellPx, exactBoardPx, flyingRef, shardsRef, flashesRef, fxTick }) => {
+    if (fxTick < 0) return null;
+    const len = Math.max(28, Math.floor(cellPx * 0.96));
+    return (
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: exactBoardPx,
+          height: exactBoardPx,
+          zIndex: 25,
+        }}
+      >
+        {flashesRef.current.map((fl) => (
+          <View
+            key={fl.id}
+            style={{
+              position: 'absolute',
+              width: fl.size,
+              height: fl.size,
+              opacity: Math.max(0, fl.life * 0.9),
+              alignItems: 'center',
+              justifyContent: 'center',
+              transform: [
+                { translateX: fl.x - fl.size / 2 },
+                { translateY: fl.y - fl.size / 2 },
+              ],
+            }}
+          >
+            <View
+              style={{
+                position: 'absolute',
+                width: fl.size * 1.15,
+                height: 3,
+                borderRadius: 2,
+                backgroundColor: fl.color,
+              }}
+            />
+            <View
+              style={{
+                position: 'absolute',
+                width: 3,
+                height: fl.size * 1.15,
+                borderRadius: 2,
+                backgroundColor: fl.color,
+              }}
+            />
+          </View>
+        ))}
+
+        {shardsRef.current.map((sh) => (
+          <View
+            key={sh.id}
+            style={{
+              position: 'absolute',
+              width: sh.length,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: sh.color,
+              opacity: Math.max(0, sh.life),
+              transform: [
+                { translateX: sh.x - sh.length / 2 },
+                { translateY: sh.y - 2 },
+                { rotate: `${sh.angle}deg` },
+              ],
+            }}
+          />
+        ))}
+
+        {flyingRef.current.map((a) => {
+          const deg = DIR_DELTA[a.dir].deg;
+          return (
+            <View
+              key={a.id}
+              style={{
+                position: 'absolute',
+                width: len,
+                height: 14,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                transform: [
+                  { translateX: a.x - len / 2 },
+                  { translateY: a.y - 7 },
+                  { rotate: `${deg}deg` },
+                ],
+              }}
+            >
+              {/* Smooth 3-layer glossy plasma wake tail */}
+              <View
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 8,
+                  height: 10,
+                  borderRadius: 5,
+                  backgroundColor: a.isGold ? '#FEF08A' : a.color,
+                  opacity: 0.28,
+                }}
+              />
+              <View
+                style={{
+                  flex: 1,
+                  height: 5.5,
+                  borderRadius: 3,
+                  backgroundColor: a.isGold ? '#FFFFFF' : a.color,
+                  opacity: 0.72,
+                  marginRight: -5,
+                }}
+              />
+              {/* Glossy bright arrow dart spearhead */}
+              <View
+                style={{
+                  width: Math.max(17, Math.floor(len * 0.48)),
+                  height: 13,
+                  borderRadius: 7,
+                  backgroundColor: a.isGold ? '#FDE047' : a.color,
+                  borderWidth: 1.5,
+                  borderColor: '#FFFFFF',
+                  alignItems: 'flex-end',
+                  justifyContent: 'center',
+                  paddingRight: 2,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 8.5, fontWeight: '900' }}>▶</Text>
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    );
+  }
+);
+
+/**
+ * Self-contained physics host that ticks ONLY FxOverlay without re-rendering the whole screen!
+ */
+interface FxControllerProps {
+  cellPx: number;
+  exactBoardPx: number;
+  flyingRef: React.MutableRefObject<FlyingArrow[]>;
+  shardsRef: React.MutableRefObject<BlastShard[]>;
+  flashesRef: React.MutableRefObject<BlastFlash[]>;
+  version: number;
+}
+
+const FxController: React.FC<FxControllerProps> = React.memo(
+  ({ cellPx, exactBoardPx, flyingRef, shardsRef, flashesRef, version }) => (
+    <FxOverlay
+      cellPx={cellPx}
+      exactBoardPx={exactBoardPx}
+      flyingRef={flyingRef}
+      shardsRef={shardsRef}
+      flashesRef={flashesRef}
+      fxTick={version}
+    />
+  )
+);
 
 export function ArrowChainGame() {
   const router = useRouter();
@@ -119,7 +491,7 @@ export function ArrowChainGame() {
   const [showPicker, setShowPicker] = useState(false);
   const [showHowTo, setShowHowTo] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
-  const [renderTick, setRenderTick] = useState(0);
+  const [fxVersion, setFxVersion] = useState(0);
   const [overlay, setOverlay] = useState<{
     visible: boolean;
     mode: OverlayMode;
@@ -132,10 +504,57 @@ export function ArrowChainGame() {
   const cellPx = Math.floor(boardPx / size);
   const exactBoardPx = cellPx * size;
 
+  // ONLY 2 shared native-driver Animated.Values (horizontal & vertical) drive ALL 144 arrows!
+  // Every arrow gently nudges forward in its exact direction with zero per-tile timer/JS lag.
+  const nudgeH = useRef(new Animated.Value(0)).current;
+  const nudgeV = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loopH = Animated.loop(
+      Animated.sequence([
+        Animated.timing(nudgeH, {
+          toValue: 3.6,
+          duration: 560,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(nudgeH, {
+          toValue: -2.4,
+          duration: 880,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    const loopV = Animated.loop(
+      Animated.sequence([
+        Animated.timing(nudgeV, {
+          toValue: -2.4,
+          duration: 880,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(nudgeV, {
+          toValue: 3.6,
+          duration: 560,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loopH.start();
+    loopV.start();
+    return () => {
+      loopH.stop();
+      loopV.stop();
+    };
+  }, [nudgeH, nudgeV]);
+
   const rafRef = useRef<number | null>(null);
+  const lastFrameRef = useRef(0);
+  const lastPaintRef = useRef(0);
   const flyingRef = useRef<FlyingArrow[]>([]);
-  const ringsRef = useRef<ShockRing[]>([]);
-  const sparksRef = useRef<Spark[]>([]);
+  const shardsRef = useRef<BlastShard[]>([]);
+  const flashesRef = useRef<BlastFlash[]>([]);
   const remainingRef = useRef<ChainCell[]>(remaining);
   remainingRef.current = remaining;
   const tapsRef = useRef(tapsLeft);
@@ -143,8 +562,8 @@ export function ArrowChainGame() {
   const scoreRef = useRef(score);
   scoreRef.current = score;
   const chainRef = useRef(0);
+  const bestChainRef = useRef(0);
   const uidRef = useRef(1);
-  const lastFrameRef = useRef(0);
   const endedRef = useRef(false);
   const mountedRef = useRef(true);
 
@@ -187,86 +606,49 @@ export function ArrowChainGame() {
       setChainCount(0);
       chainRef.current = 0;
       setBestChain(0);
+      bestChainRef.current = 0;
       setHintId(null);
       setHintsLeft(3);
       setIsSimulating(false);
       setShowConfetti(false);
       flyingRef.current = [];
-      ringsRef.current = [];
-      sparksRef.current = [];
-      setRenderTick((t) => t + 1);
+      shardsRef.current = [];
+      flashesRef.current = [];
+      setFxVersion((v) => v + 1);
       setOverlay({ visible: showIntro, mode: 'intro' });
     },
     [clearAllTimeouts, stopLoop]
   );
 
-  const spawnBurst = useCallback((x: number, y: number, color: string, count: number) => {
-    ringsRef.current.push({
-      id: uidRef.current++,
-      x,
-      y,
-      r: 8,
-      color,
-      opacity: 0.9,
-    });
+  const spawnBlast = useCallback((x: number, y: number, color: string, isGold = false) => {
+    if (flashesRef.current.length < 6) {
+      flashesRef.current.push({
+        id: uidRef.current++,
+        x,
+        y,
+        size: isGold ? 26 : 18,
+        color: isGold ? '#FEF08A' : '#FFFFFF',
+        life: 1,
+      });
+    }
+    const room = 20 - shardsRef.current.length;
+    const count = Math.min(isGold ? 6 : 4, Math.max(0, room));
     for (let i = 0; i < count; i++) {
-      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-      const spd = 65 + Math.random() * 140;
-      sparksRef.current.push({
+      const ang = (Math.PI * 2 * i) / Math.max(1, count) + (Math.random() - 0.5) * 0.35;
+      const spd = 130 + Math.random() * 145;
+      shardsRef.current.push({
         id: uidRef.current++,
         x,
         y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        life: 0.36 + Math.random() * 0.24,
-        color: i % 3 === 0 ? '#FFFFFF' : color,
+        angle: (ang * 180) / Math.PI,
+        length: 8 + Math.random() * 9,
+        color: i % 3 === 0 ? '#FFFFFF' : isGold ? '#FDE047' : color,
+        life: 1,
       });
     }
   }, []);
-
-  const triggerArrow = useCallback(
-    (cell: ChainCell) => {
-      if (cell.kind === 'blocker') return;
-      const cx = (cell.c + 0.5) * cellPx;
-      const cy = (cell.r + 0.5) * cellPx;
-      const { dr, dc } = DIR_DELTA[cell.dir];
-      const launchSpeed = cellPx * 10.5;
-
-      // Remove arrow from remaining board
-      const nextRemaining = remainingRef.current.filter((it) => it.id !== cell.id);
-      remainingRef.current = nextRemaining;
-      setRemaining(nextRemaining);
-
-      // Update chain counter & score
-      chainRef.current += 1;
-      const chainNow = chainRef.current;
-      const isGold = cell.kind === 'gold';
-      const pts = Math.round((isGold ? 45 : 20) * (1 + Math.min(chainNow - 1, 14) * 0.2));
-      scoreRef.current += pts;
-      setScore(scoreRef.current);
-      setChainCount(chainNow);
-      setBestChain((b) => Math.max(b, chainNow));
-
-      spawnBurst(cx, cy, cell.color, isGold ? 12 : 7);
-      playChainTone(chainNow - 1, isGold);
-      if (chainNow === 1 || chainNow % 3 === 0) {
-        void AudioService.playHaptic(isGold || chainNow >= 6 ? 'medium' : 'light');
-      }
-
-      flyingRef.current.push({
-        id: uidRef.current++,
-        x: cx,
-        y: cy,
-        vx: dc * launchSpeed,
-        vy: dr * launchSpeed,
-        dir: cell.dir,
-        color: cell.color,
-        isGold,
-        hitIds: new Set([cell.id]),
-      });
-    },
-    [cellPx, spawnBurst]
-  );
 
   const checkEndConditions = useCallback(() => {
     if (endedRef.current) return;
@@ -292,7 +674,7 @@ export function ArrowChainGame() {
       });
       scheduleTimeout(() => {
         setOverlay({ visible: true, mode: 'victory', coinsEarned, stars });
-      }, 420);
+      }, 340);
     } else if (tapsRef.current <= 0) {
       endedRef.current = true;
       AudioService.playEffect('gameover');
@@ -305,124 +687,204 @@ export function ArrowChainGame() {
       });
       scheduleTimeout(() => {
         setOverlay({ visible: true, mode: 'gameover', coinsEarned: 4 });
-      }, 360);
+      }, 300);
     }
   }, [levelNum, recordGameResult, scheduleTimeout, unlockedLevel]);
 
-  const startPhysicsLoop = useCallback(() => {
+  const startSimulation = useCallback(() => {
     if (rafRef.current !== null) return;
-    lastFrameRef.current = performance.now();
+    lastFrameRef.current = 0;
+    lastPaintRef.current = 0;
+    const hitRadius = cellPx * 0.48;
 
-    const step = (now: number) => {
-      if (!mountedRef.current) return;
-      const dt = Math.min(0.04, Math.max(0.004, (now - lastFrameRef.current) / 1000));
+    const tick = (now: number) => {
+      if (!mountedRef.current) {
+        rafRef.current = null;
+        return;
+      }
+      const dt =
+        lastFrameRef.current === 0
+          ? 0.016
+          : Math.min(0.045, Math.max(0.008, (now - lastFrameRef.current) / 1000));
       lastFrameRef.current = now;
 
-      // Advance flying arrow projectiles & trigger exact domino raycast collisions
+      let boardDirty = false;
+      let scoreDirty = false;
+      let chainNow = chainRef.current;
+      let nextRemaining = remainingRef.current;
+
+      const queueLaunch = (cell: ChainCell) => {
+        const cx = (cell.c + 0.5) * cellPx;
+        const cy = (cell.r + 0.5) * cellPx;
+        const { dr, dc } = DIR_DELTA[cell.dir];
+        const speed = cellPx * 12;
+
+        nextRemaining = nextRemaining.filter((it) => it.id !== cell.id);
+        boardDirty = true;
+        chainNow += 1;
+        const isGold = cell.kind === 'gold';
+        scoreRef.current += Math.round((isGold ? 45 : 20) * (1 + Math.min(chainNow - 1, 14) * 0.18));
+        scoreDirty = true;
+
+        spawnBlast(cx, cy, cell.color, isGold);
+        playChainTone(chainNow - 1, isGold);
+
+        if (flyingRef.current.length < 14) {
+          flyingRef.current.push({
+            id: uidRef.current++,
+            x: cx,
+            y: cy,
+            vx: dc * speed,
+            vy: dr * speed,
+            dir: cell.dir,
+            color: cell.color,
+            isGold,
+            hitIds: new Set([cell.id]),
+          });
+        }
+      };
+
       const arrows = flyingRef.current;
-      const hitRadius = cellPx * 0.44;
       for (let i = arrows.length - 1; i >= 0; i--) {
         const a = arrows[i];
-        // Slight acceleration so launches feel snappy & kinetic
         a.x += a.vx * dt;
         a.y += a.vy * dt;
-        a.vx *= 1 + dt * 0.8;
-        a.vy *= 1 + dt * 0.8;
 
-        // Check collisions with remaining arrows or stone blockers
-        const snapshot = remainingRef.current;
         let hitBlocker = false;
-        for (const target of snapshot) {
+        for (let j = 0; j < nextRemaining.length; j++) {
+          const target = nextRemaining[j];
           if (a.hitIds.has(target.id)) continue;
           const tx = (target.c + 0.5) * cellPx;
           const ty = (target.r + 0.5) * cellPx;
-          const dist = Math.hypot(a.x - tx, a.y - ty);
-          if (dist <= hitRadius) {
+          if (Math.abs(a.x - tx) <= hitRadius && Math.abs(a.y - ty) <= hitRadius) {
             a.hitIds.add(target.id);
             if (target.kind === 'blocker') {
-              spawnBurst(tx, ty, '#94A3B8', 8);
+              spawnBlast(tx, ty, '#94A3B8', false);
               hitBlocker = true;
               break;
             }
-            // Armored multi-hit arrows crack first, then launch when HP hits 0!
             if (target.hp > 1) {
-              const cracked = remainingRef.current.map((it) =>
+              nextRemaining = nextRemaining.map((it) =>
                 it.id === target.id ? { ...it, hp: it.hp - 1 } : it
               );
-              remainingRef.current = cracked;
-              setRemaining(cracked);
-              spawnBurst(tx, ty, '#FFFFFF', 5);
+              boardDirty = true;
+              spawnBlast(tx, ty, '#FFFFFF', false);
               scoreRef.current += 10;
-              setScore(scoreRef.current);
-              playChainTone(chainRef.current, false);
+              scoreDirty = true;
             } else {
-              triggerArrow(target);
+              queueLaunch(target);
+              j--;
             }
           }
         }
 
-        const outOfBounds =
+        if (
+          hitBlocker ||
           a.x < -cellPx ||
           a.x > exactBoardPx + cellPx ||
           a.y < -cellPx ||
-          a.y > exactBoardPx + cellPx;
-        if (hitBlocker || outOfBounds) {
+          a.y > exactBoardPx + cellPx
+        ) {
           arrows.splice(i, 1);
         }
       }
 
-      // Advance expanding shockwave rings
-      for (let i = ringsRef.current.length - 1; i >= 0; i--) {
-        const ring = ringsRef.current[i];
-        ring.r += dt * cellPx * 2.2;
-        ring.opacity -= dt * 2.4;
-        if (ring.opacity <= 0) ringsRef.current.splice(i, 1);
+      for (let i = shardsRef.current.length - 1; i >= 0; i--) {
+        const sh = shardsRef.current[i];
+        sh.x += sh.vx * dt;
+        sh.y += sh.vy * dt;
+        sh.vx *= 0.86;
+        sh.vy *= 0.86;
+        sh.life -= dt * 2.8;
+        if (sh.life <= 0) shardsRef.current.splice(i, 1);
       }
 
-      // Advance burst sparks with light gravity drag
-      for (let i = sparksRef.current.length - 1; i >= 0; i--) {
-        const sp = sparksRef.current[i];
-        sp.life -= dt;
-        sp.x += sp.vx * dt;
-        sp.y += sp.vy * dt;
-        sp.vx *= 0.94;
-        sp.vy *= 0.94;
-        sp.vy += 120 * dt;
-        if (sp.life <= 0) sparksRef.current.splice(i, 1);
+      for (let i = flashesRef.current.length - 1; i >= 0; i--) {
+        const fl = flashesRef.current[i];
+        fl.size += dt * 76;
+        fl.life -= dt * 3.8;
+        if (fl.life <= 0) flashesRef.current.splice(i, 1);
       }
 
-      setRenderTick((t) => t + 1);
+      chainRef.current = chainNow;
+      if (chainNow > bestChainRef.current) {
+        bestChainRef.current = chainNow;
+        setBestChain(chainNow);
+      }
+
+      if (boardDirty) {
+        remainingRef.current = nextRemaining;
+        setRemaining(nextRemaining);
+        setChainCount(chainNow);
+      }
+      if (scoreDirty) {
+        setScore(scoreRef.current);
+      }
+      if (boardDirty || scoreDirty || now - lastPaintRef.current >= 16) {
+        lastPaintRef.current = now;
+        setFxVersion((v) => v + 1);
+      }
 
       if (
-        flyingRef.current.length > 0 ||
-        ringsRef.current.length > 0 ||
-        sparksRef.current.length > 0
+        flyingRef.current.length === 0 &&
+        shardsRef.current.length === 0 &&
+        flashesRef.current.length === 0
       ) {
-        rafRef.current = requestAnimationFrame(step);
-      } else {
         rafRef.current = null;
         setIsSimulating(false);
         checkEndConditions();
+      } else {
+        rafRef.current = requestAnimationFrame(tick);
       }
     };
 
-    rafRef.current = requestAnimationFrame(step);
-  }, [cellPx, checkEndConditions, exactBoardPx, spawnBurst, triggerArrow]);
+    rafRef.current = requestAnimationFrame(tick);
+  }, [cellPx, checkEndConditions, exactBoardPx, spawnBlast]);
 
   const handleTapArrow = useCallback(
     (cell: ChainCell) => {
       if (isSimulating || overlay.visible || endedRef.current || cell.kind === 'blocker') return;
       if (tapsRef.current <= 0) return;
+
       setHintId(null);
       setIsSimulating(true);
-      chainRef.current = 0;
+      chainRef.current = 1;
+
       const nextTaps = tapsRef.current - 1;
       tapsRef.current = nextTaps;
       setTapsLeft(nextTaps);
-      triggerArrow(cell);
-      startPhysicsLoop();
+
+      const cx = (cell.c + 0.5) * cellPx;
+      const cy = (cell.r + 0.5) * cellPx;
+      const { dr, dc } = DIR_DELTA[cell.dir];
+      const speed = cellPx * 12;
+
+      const nextRemaining = remainingRef.current.filter((it) => it.id !== cell.id);
+      remainingRef.current = nextRemaining;
+      setRemaining(nextRemaining);
+      setChainCount(1);
+      scoreRef.current += cell.kind === 'gold' ? 45 : 20;
+      setScore(scoreRef.current);
+
+      spawnBlast(cx, cy, cell.color, cell.kind === 'gold');
+      playChainTone(0, cell.kind === 'gold');
+      void AudioService.playHaptic('light');
+
+      flyingRef.current.push({
+        id: uidRef.current++,
+        x: cx,
+        y: cy,
+        vx: dc * speed,
+        vy: dr * speed,
+        dir: cell.dir,
+        color: cell.color,
+        isGold: cell.kind === 'gold',
+        hitIds: new Set([cell.id]),
+      });
+
+      startSimulation();
     },
-    [isSimulating, overlay.visible, startPhysicsLoop, triggerArrow]
+    [cellPx, isSimulating, overlay.visible, spawnBlast, startSimulation]
   );
 
   const handleHint = useCallback(() => {
@@ -435,14 +897,15 @@ export function ArrowChainGame() {
     void AudioService.playHaptic('light');
   }, [hintsLeft, isSimulating, overlay.visible, size]);
 
-  const arrowsLeft = remaining.filter((c) => c.kind !== 'blocker').length;
+  const arrowsLeft = useMemo(
+    () => remaining.filter((c) => c.kind !== 'blocker').length,
+    [remaining]
+  );
   const clearedCount = levelData.totalArrows - arrowsLeft;
   const clearedPct = Math.round((clearedCount / Math.max(1, levelData.totalArrows)) * 100);
 
-  // Subtle shadow tint adapting cleanly to Light vs Obsidian Teal Dark Mode
-  const boardBg = isDark ? '#101A1F' : '#F1F5F9';
-  const slotBg = isDark ? '#18262D' : '#E2E8F0';
-  const arrowShadow = isDark ? 'rgba(0,0,0,0.52)' : 'rgba(15,23,42,0.22)';
+  const boardBg = isDark ? '#0B1216' : '#E2E8F0';
+  const slotBg = isDark ? '#152229' : '#CBD5E1';
 
   return (
     <UniverseBackground>
@@ -459,7 +922,6 @@ export function ArrowChainGame() {
           onRestart={() => loadLevel(levelNum, false)}
         />
 
-        {/* Progress Bar + Taps Left + Chain Counter */}
         <View style={styles.statsWrap}>
           <View style={styles.statsRow}>
             <Text style={[styles.statText, { color: palette.textPrimary }]}>
@@ -502,13 +964,11 @@ export function ArrowChainGame() {
           </View>
         </View>
 
-        {/* Detailed 3D-Shadowed Domino Arrow Board */}
         <View style={styles.boardOuter}>
           <ConfettiBurst active={showConfetti} />
           <View
             style={[
               styles.boardFrame,
-              Shadows.floating,
               {
                 width: exactBoardPx + 12,
                 height: exactBoardPx + 12,
@@ -517,222 +977,35 @@ export function ArrowChainGame() {
               },
             ]}
           >
-            {/* Recessed grid slots for crisp depth */}
-            <View style={{ width: exactBoardPx, height: exactBoardPx }}>
-              {Array.from({ length: size }, (_, r) => (
-                <View key={r} style={styles.row}>
-                  {Array.from({ length: size }, (_, c) => (
-                    <View
-                      key={c}
-                      style={{
-                        width: cellPx,
-                        height: cellPx,
-                        padding: 3,
-                      }}
-                    >
-                      <View
-                        style={{
-                          flex: 1,
-                          borderRadius: Math.max(8, Math.floor(cellPx * 0.2)),
-                          backgroundColor: slotBg,
-                        }}
-                      />
-                    </View>
-                  ))}
-                </View>
-              ))}
-
-              {/* Remaining clickable shadowed Arrow & Blocker tiles */}
-              {remaining.map((cell) => {
-                const pad = 3;
-                const tileW = cellPx - pad * 2;
-                const deg = DIR_DELTA[cell.dir].deg;
-                const isHint = hintId === cell.id;
-                const isBlocker = cell.kind === 'blocker';
-                const isGold = cell.kind === 'gold';
-
-                return (
-                  <Pressable
-                    key={cell.id}
-                    disabled={isBlocker || isSimulating}
-                    onPress={() => handleTapArrow(cell)}
-                    style={({ pressed }) => [
-                      styles.tileWrap,
-                      {
-                        left: cell.c * cellPx + pad,
-                        top: cell.r * cellPx + pad,
-                        width: tileW,
-                        height: tileW,
-                        transform: [{ scale: pressed ? 0.9 : isHint ? 1.06 : 1 }],
-                      },
-                    ]}
-                  >
-                    {/* Crisp cast drop shadow beneath each tile */}
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: 3,
-                        left: 1,
-                        right: -1,
-                        bottom: -3,
-                        borderRadius: Math.max(8, Math.floor(tileW * 0.22)),
-                        backgroundColor: arrowShadow,
-                      }}
-                    />
-                    <View
-                      style={[
-                        styles.tileFace,
-                        {
-                          borderRadius: Math.max(8, Math.floor(tileW * 0.22)),
-                          backgroundColor: isBlocker
-                            ? '#475569'
-                            : isGold
-                              ? '#F59E0B'
-                              : cell.color,
-                          borderColor: isHint
-                            ? '#FFFFFF'
-                            : isGold
-                              ? '#FEF08A'
-                              : 'rgba(255,255,255,0.34)',
-                          borderWidth: isHint ? 3 : 1.5,
-                        },
-                      ]}
-                    >
-                      {/* Glossy top specular bevel */}
-                      <View
-                        style={{
-                          position: 'absolute',
-                          top: 2,
-                          left: 4,
-                          right: 4,
-                          height: '32%',
-                          borderRadius: 6,
-                          backgroundColor: 'rgba(255,255,255,0.22)',
-                        }}
-                      />
-                      {isBlocker ? (
-                        <Ionicons name="shield" size={Math.floor(tileW * 0.48)} color="#CBD5E1" />
-                      ) : (
-                        <View style={{ transform: [{ rotate: `${deg}deg` }] }}>
-                          <Svg
-                            width={Math.floor(tileW * 0.66)}
-                            height={Math.floor(tileW * 0.66)}
-                            viewBox="0 0 24 24"
-                          >
-                            {/* Subtle arrow shadow offset */}
-                            <Path
-                              d="M4 13 L18 13 M13 8 L18.5 13 L13 18"
-                              stroke="rgba(0,0,0,0.25)"
-                              strokeWidth={3.4}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              fill="none"
-                            />
-                            {/* Crisp white directional arrow */}
-                            <Path
-                              d="M4 12 L18 12 M13 7 L18.5 12 L13 17"
-                              stroke="#FFFFFF"
-                              strokeWidth={3.2}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              fill="none"
-                            />
-                          </Svg>
-                        </View>
-                      )}
-                      {isGold && (
-                        <View style={styles.goldStarBadge}>
-                          <Ionicons name="star" size={9} color="#78350F" />
-                        </View>
-                      )}
-                      {!isBlocker && cell.hp > 1 && (
-                        <View
-                          style={[
-                            styles.hpBadge,
-                            cell.hp >= 3 ? { backgroundColor: '#DC2626' } : null,
-                          ]}
-                        >
-                          <Text style={styles.hpText}>{cell.hp}</Text>
-                        </View>
-                      )}
-                    </View>
-                  </Pressable>
-                );
-              })}
-
-              {/* Real-time SVG VFX Layer: Flying Arrows with Shadows, Trails, Shockwaves & Sparks */}
-              {renderTick >= 0 &&
-                (flyingRef.current.length > 0 ||
-                  ringsRef.current.length > 0 ||
-                  sparksRef.current.length > 0) && (
-                  <Svg
-                    pointerEvents="none"
-                    width={exactBoardPx}
-                    height={exactBoardPx}
-                    style={styles.fxLayer}
-                  >
-                    {ringsRef.current.map((ring) => (
-                      <Circle
-                        key={ring.id}
-                        cx={ring.x}
-                        cy={ring.y}
-                        r={ring.r}
-                        stroke={ring.color}
-                        strokeWidth={3}
-                        fill="none"
-                        opacity={Math.max(0, ring.opacity)}
-                      />
-                    ))}
-                    {sparksRef.current.map((sp) => (
-                      <Circle
-                        key={sp.id}
-                        cx={sp.x}
-                        cy={sp.y}
-                        r={Math.max(1.5, sp.life * 7)}
-                        fill={sp.color}
-                        opacity={Math.max(0, sp.life * 2)}
-                      />
-                    ))}
-                    {flyingRef.current.map((a) => {
-                      const { dr, dc } = DIR_DELTA[a.dir];
-                      const tailX = a.x - dc * cellPx * 0.8;
-                      const tailY = a.y - dr * cellPx * 0.8;
-                      return (
-                        <React.Fragment key={a.id}>
-                          {/* Cast shadow of flying arrow */}
-                          <Line
-                            x1={tailX + 3}
-                            y1={tailY + 6}
-                            x2={a.x + 3}
-                            y2={a.y + 6}
-                            stroke="rgba(0,0,0,0.32)"
-                            strokeWidth={8}
-                            strokeLinecap="round"
-                          />
-                          {/* Glowing kinetic trail */}
-                          <Line
-                            x1={tailX}
-                            y1={tailY}
-                            x2={a.x}
-                            y2={a.y}
-                            stroke={a.color}
-                            strokeWidth={7}
-                            strokeLinecap="round"
-                            opacity={0.78}
-                          />
-                          {/* Bright projectile head */}
-                          <Circle cx={a.x} cy={a.y} r={8.5} fill={a.isGold ? '#FEF08A' : '#FFFFFF'} />
-                          <Circle cx={a.x} cy={a.y} r={5} fill={a.color} />
-                        </React.Fragment>
-                      );
-                    })}
-                  </Svg>
-                )}
+            <View
+              style={{
+                width: exactBoardPx,
+                height: exactBoardPx,
+                backgroundColor: slotBg,
+                borderRadius: 12,
+              }}
+            >
+              <ArrowBoard
+                remaining={remaining}
+                cellPx={cellPx}
+                hintId={hintId}
+                disabled={isSimulating}
+                nudgeH={nudgeH}
+                nudgeV={nudgeV}
+                onPress={handleTapArrow}
+              />
+              <FxController
+                cellPx={cellPx}
+                exactBoardPx={exactBoardPx}
+                flyingRef={flyingRef}
+                shardsRef={shardsRef}
+                flashesRef={flashesRef}
+                version={fxVersion}
+              />
             </View>
           </View>
         </View>
 
-        {/* Bottom Controls */}
         <View style={styles.toolsRow}>
           <Pressable
             onPress={() => setShowHowTo(true)}
@@ -782,10 +1055,10 @@ export function ArrowChainGame() {
             <View style={{ gap: 12, paddingVertical: 6 }}>
               <View style={styles.guideRow}>
                 <View style={[styles.guideIcon, { backgroundColor: '#0EA5E9' }]}>
-                  <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 15 }}>▶</Text>
                 </View>
                 <Text style={[styles.guideText, { color: palette.textSecondary }]}>
-                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Tap an arrow</Text> to launch it. Every arrow it hits fires automatically in a domino chain reaction!
+                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Tap an arrow</Text> to launch it. Every arrow it hits fires automatically in a domino chain!
                 </Text>
               </View>
               <View style={styles.guideRow}>
@@ -793,12 +1066,12 @@ export function ArrowChainGame() {
                   <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 13 }}>2</Text>
                 </View>
                 <Text style={[styles.guideText, { color: palette.textSecondary }]}>
-                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Armored blocks (2 / 3)</Text> need multiple chain hits to crack and launch — plan bigger combos!
+                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Armored blocks (2 / 3)</Text> need multiple chain hits to crack and launch!
                 </Text>
               </View>
               <View style={styles.guideRow}>
                 <View style={[styles.guideIcon, { backgroundColor: '#F59E0B' }]}>
-                  <Ionicons name="star" size={16} color="#FEF08A" />
+                  <Text style={{ color: '#FEF08A', fontWeight: '900', fontSize: 15 }}>★</Text>
                 </View>
                 <Text style={[styles.guideText, { color: palette.textSecondary }]}>
                   <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Gold arrows</Text> give <Text style={{ fontWeight: '800', color: '#F59E0B' }}>2× bonus points</Text>.
@@ -806,25 +1079,14 @@ export function ArrowChainGame() {
               </View>
               <View style={styles.guideRow}>
                 <View style={[styles.guideIcon, { backgroundColor: '#475569' }]}>
-                  <Ionicons name="shield" size={16} color="#CBD5E1" />
+                  <Text style={{ color: '#CBD5E1', fontWeight: '900', fontSize: 14 }}>■</Text>
                 </View>
                 <Text style={[styles.guideText, { color: palette.textSecondary }]}>
-                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Stone shields</Text> stop flying arrows — clear around them to reach every corner.
-                </Text>
-              </View>
-              <View style={styles.guideRow}>
-                <View style={[styles.guideIcon, { backgroundColor: '#10B981' }]}>
-                  <Ionicons name="bulb" size={16} color="#FFFFFF" />
-                </View>
-                <Text style={[styles.guideText, { color: palette.textSecondary }]}>
-                  Use <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Hint</Text> to highlight the best arrow to tap. Clear all arrows before running out of taps to unlock the next level (1–500)!
+                  <Text style={{ fontWeight: '800', color: palette.textPrimary }}>Stone shields</Text> block flying arrows — clear around them!
                 </Text>
               </View>
             </View>
-            <Pressable
-              onPress={() => setShowHowTo(false)}
-              style={styles.gotItBtn}
-            >
+            <Pressable onPress={() => setShowHowTo(false)} style={styles.gotItBtn}>
               <Text style={styles.gotItText}>Got It!</Text>
             </Pressable>
           </View>
@@ -910,7 +1172,7 @@ export function ArrowChainGame() {
         }
         subtitle={
           overlay.mode === 'intro'
-            ? 'Tap ONE arrow to launch a glowing domino chain reaction! Gold arrows give 2× bonus.'
+            ? 'Tap arrows to launch glowing domino chains through armored 2×/3× blocks & stone shields!'
             : overlay.mode === 'victory'
               ? `Best chain: ×${bestChain} • Cleared with ${tapsLeft} ${tapsLeft === 1 ? 'tap' : 'taps'} left!`
               : `Left ${arrowsLeft} arrows — try hitting a longer chain reaction!`
@@ -1018,45 +1280,26 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     overflow: 'hidden',
   },
-  row: {
-    flexDirection: 'row',
-  },
-  tileWrap: {
+  hpCorner: {
     position: 'absolute',
-  },
-  tileFace: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    bottom: 1,
+    right: 1,
+    minWidth: 13,
+    height: 13,
+    borderRadius: 7,
+    backgroundColor: '#0F172A',
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '900',
+    textAlign: 'center',
+    lineHeight: 13,
     overflow: 'hidden',
   },
-  goldStarBadge: {
+  starCorner: {
     position: 'absolute',
-    top: 3,
-    right: 3,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#FEF08A',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  hpBadge: {
-    position: 'absolute',
-    bottom: 2,
+    top: 1,
     right: 2,
-    minWidth: 15,
-    height: 15,
-    borderRadius: 8,
-    backgroundColor: '#0F172A',
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  hpText: {
-    color: '#FFFFFF',
+    color: '#FEF08A',
     fontSize: 9,
     fontWeight: '900',
   },
@@ -1090,22 +1333,17 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
   },
-  fxLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-  },
   toolsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: Spacing.md,
   },
   toolBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 18,
+    gap: 5,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: Radii.pill,
     borderWidth: 1.5,
@@ -1119,7 +1357,7 @@ const styles = StyleSheet.create({
   },
   toolLabel: {
     ...Typography.badge,
-    fontSize: 12,
+    fontSize: 11.5,
   },
   modalBackdrop: {
     flex: 1,
