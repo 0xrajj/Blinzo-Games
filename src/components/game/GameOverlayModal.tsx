@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, {
@@ -47,7 +48,15 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
   onTertiary,
   showDifficulty,
 }) => {
+  const router = useRouter();
   const { selectedDifficulty, setSelectedDifficulty, isDark } = useBlinzo();
+  const resolvedTertiaryLabel =
+    tertiaryLabel ?? (mode === 'victory' || mode === 'gameover' ? 'Back to Hub' : undefined);
+  const resolvedOnTertiary =
+    onTertiary ??
+    (mode === 'victory' || mode === 'gameover'
+      ? () => router.replace('/(tabs)/games')
+      : undefined);
   const palette = isDark ? DarkColors : Colors;
   const [showModal, setShowModal] = useState(visible);
   const scale = useSharedValue(0.85);
@@ -187,13 +196,13 @@ export const GameOverlayModal: React.FC<GameOverlayModalProps> = ({
                   style={styles.fullBtn}
                 />
               ) : null}
-              {tertiaryLabel && onTertiary ? (
+              {resolvedTertiaryLabel && resolvedOnTertiary ? (
                 <BouncyButton
-                  label={tertiaryLabel}
+                  label={resolvedTertiaryLabel}
                   size="md"
                   colors={['#FF5A6E', '#FF8A1E']}
                   lipColor="#B91C1C"
-                  onPress={onTertiary}
+                  onPress={resolvedOnTertiary}
                   style={styles.fullBtn}
                 />
               ) : null}
