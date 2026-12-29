@@ -623,5 +623,83 @@ export const GameArtwork: React.FC<GameArtworkProps> = React.memo(({ gameId, siz
           <Circle cx={55} cy={42} r={3.5} fill="#38BDF8" />
         </Svg>
       );
+
+    case 'targetHit':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          {/* Embedded pins around wheel */}
+          <Path d="M40 12 L40 24" stroke="#E2E8F0" strokeWidth={3} strokeLinecap="round" />
+          <Circle cx={40} cy={12} r={2.8} fill="#0EA5E9" />
+          <Path d="M62 34 L53 34" stroke="#E2E8F0" strokeWidth={3} strokeLinecap="round" />
+          <Circle cx={63} cy={34} r={2.8} fill="#22D3EE" />
+          <Path d="M18 34 L27 34" stroke="#E2E8F0" strokeWidth={3} strokeLinecap="round" />
+          <Circle cx={17} cy={34} r={2.8} fill="#F59E0B" />
+          {/* Target wheel */}
+          <Circle cx={40} cy={36} r={18} fill="#78350F" />
+          <Circle cx={40} cy={36} r={14.5} fill="#F43F5E" />
+          <Circle cx={40} cy={36} r={9.5} fill="#FDE047" />
+          <Circle cx={40} cy={36} r={4.5} fill="#FFFFFF" />
+          {/* Throwing pin flying up */}
+          <Path d="M40 53 L40 68" stroke="#FFFFFF" strokeWidth={3.2} strokeLinecap="round" />
+          <Path d="M40 50 L36.5 57 L43.5 57 Z" fill="#38BDF8" />
+          <Circle cx={40} cy={68} r={3.2} fill="#F43F5E" />
+        </Svg>
+      );
+
+    case 'shadowStitch':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          {/* Light rays */}
+          <Path d="M22 22 L44 36 M22 22 L38 50" stroke="#FDE047" strokeWidth={1.8} strokeDasharray="3,3" opacity={0.65} />
+          {/* Cast shadow */}
+          <Circle cx={50} cy={46} r={12} fill="rgba(14,165,233,0.35)" stroke="#38BDF8" strokeWidth={2} strokeDasharray="4,3" />
+          {/* Floating paper shape */}
+          <Rect x={30} y={32} width={16} height={16} rx={4} fill="#F8FAFC" />
+          {/* Draggable spotlight sun */}
+          <Circle cx={22} cy={22} r={9} fill="rgba(253,224,71,0.28)" />
+          <Circle cx={22} cy={22} r={5.5} fill="#FDE047" stroke="#FFFFFF" strokeWidth={1.5} />
+        </Svg>
+      );
+
+    case 'magnetSplit':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#0F172A" />
+          {/* Center hazard spike */}
+          <Rect x={31} y={18} width={18} height={14} rx={4} fill="#F43F5E" />
+          {/* Plasma tether */}
+          <Path d="M23 50 L57 50" stroke="#38BDF8" strokeWidth={7} strokeLinecap="round" opacity={0.35} />
+          <Path d="M23 50 L57 50" stroke="#FFFFFF" strokeWidth={3} strokeLinecap="round" />
+          {/* + North orb */}
+          <Circle cx={23} cy={50} r={10} fill="#0EA5E9" stroke="#FFFFFF" strokeWidth={2} />
+          <Path d="M19.5 50 L26.5 50 M23 46.5 L23 53.5" stroke="#FFFFFF" strokeWidth={2} strokeLinecap="round" />
+          {/* − South orb */}
+          <Circle cx={57} cy={50} r={10} fill="#F43F5E" stroke="#FFFFFF" strokeWidth={2} />
+          <Path d="M53.5 50 L60.5 50" stroke="#FFFFFF" strokeWidth={2} strokeLinecap="round" />
+        </Svg>
+      );
+
+    case 'gemCannon':
+      return (
+        <Svg width={size} height={size} viewBox="0 0 80 80">
+          <Rect x={8} y={8} width={64} height={64} rx={18} fill="#FFF7ED" />
+          {/* Aim dots */}
+          <Circle cx={40} cy={28} r={2} fill="#F97316" opacity={0.7} />
+          <Circle cx={46} cy={35} r={2} fill="#F97316" opacity={0.5} />
+          {/* Top cannon */}
+          <Rect x={34} y={10} width={12} height={14} rx={5} fill="#0F172A" />
+          <Circle cx={40} cy={14} r={7} fill="#F59E0B" stroke="#FFFFFF" strokeWidth={2} />
+          {/* Gem pegs */}
+          <Circle cx={24} cy={44} r={6.5} fill="#0EA5E9" stroke="#FFFFFF" strokeWidth={1.8} />
+          <Circle cx={40} cy={46} r={7.5} fill="#F97316" stroke="#FFFFFF" strokeWidth={2} />
+          <Circle cx={56} cy={44} r={6.5} fill="#10B981" stroke="#FFFFFF" strokeWidth={1.8} />
+          <Circle cx={32} cy={58} r={6} fill="#F97316" stroke="#FFFFFF" strokeWidth={1.8} />
+          <Circle cx={48} cy={58} r={6} fill="#0EA5E9" stroke="#FFFFFF" strokeWidth={1.8} />
+          {/* Falling pearl */}
+          <Circle cx={50} cy={36} r={5} fill="#FFFFFF" stroke="#0EA5E9" strokeWidth={2} />
+        </Svg>
+      );
   }
 });
